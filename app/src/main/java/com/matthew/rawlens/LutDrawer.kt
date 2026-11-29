@@ -6,6 +6,7 @@ import android.app.Activity
 import android.app.Dialog
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.provider.OpenableColumns
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
@@ -245,10 +246,25 @@ private fun MainActivity.showLutManage(series: String?) {
                 askLutSeriesRename(series)
             })
         }
+        column.addView(lutAction("删除所选 LUT（文件）…") {
+            if (checked.isEmpty()) {
+                setStatus("先选择要删除的 LUT")
+                return@lutAction
+            }
+            dialog.dismiss()
+            confirmDeleteLuts(checked.toList(), series)
+        })
         column.addView(lutAction("新建系列…") { dialog.dismiss(); askNewLutSeries() })
         column.addView(lutAction("返回") { dialog.dismiss(); showLutSeries(series) })
     }
 }
+
+/** Display name for an import failure: the picker's document URI is not readable on its own. */
+private fun MainActivity.lutFileName(uri: android.net.Uri): String = runCatching {
+    contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) cursor.getString(0) else null
+    }
+}.getOrNull() ?: uri.lastPathSegment.orEmpty()
 
 /** Batch import: SAf multi-select, then one series for the whole batch. */
 private fun MainActivity.askLutImportTarget() {
@@ -291,7 +307,7 @@ internal fun MainActivity.handlePhotoLutBatchResult(resultCode: Int, data: Inten
         for (uri in uris) {
             runCatching { library.import(uri, selectForVideo = false) }
                 .onSuccess { (id, _) -> imported += id }
-                .onFailure { failures += "${uri.lastPathSegment.orEmpty()}: ${it.message.orEmpty()}" }
+                .onFailure { failures += "${lutFileName(uri)}: ${it.message.orEmpty()}" }
         }
         if (imported.isNotEmpty() && series != null && series != PhotoLutSeriesStore.UNGROUPED) {
             photoLutSeries.move(imported, series)
@@ -351,6 +367,39 @@ private fun MainActivity.askLutSeriesRename(series: String) {
             } else {
                 setStatus("系列名为空或已存在")
             }
+        }
+        .setNegativeButton("取消", null)
+        .show()
+}
+
+/** Removes the files for real (the same library backs photo and video), then cleans grouping. */
+private fun MainActivity.confirmDeleteLuts(ids: List<String>, from: String?) {
+    val library = photoLuts.library
+    RawLensDialogBuilder(this).setTitle("删除 ${ids.size} 个 LUT？")
+        .setMessage(
+            ids.joinToString("\n") { library.title(it) } +
+                "\n\n文件会从共享 LUT 库删除（照片与视频都不再可用），系列分组同时清理。"
+        )
+        .setPositiveButton("删除") { _, _ ->
+            val removed = mutableListOf<String>()
+            val failed = mutableListOf<String>()
+            for (id in ids) {
+                runCatching { library.remove(id) }
+                    .onSuccess { removed += id }
+                    .onFailure { failed += library.title(id) }
+            }
+            if (removed.isNotEmpty()) {
+                photoLutSeries.detach(removed)
+                if (photoLuts.selected in removed) {
+                    photoLuts.commit(EncodedVideoLutLibrary.OFF, null)
+                    applyPhotoOutputSettings(jpegOutputSettings().copy(photoLut = null))
+                }
+            }
+            setStatus(
+                "已删除 ${removed.size} 个 LUT" + if (failed.isEmpty()) "" else " · 失败 ${failed.size}"
+            )
+            updateLookChips()
+            showLutManage(from)
         }
         .setNegativeButton("取消", null)
         .show()

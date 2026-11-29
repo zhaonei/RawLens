@@ -85,8 +85,8 @@ internal class EncodedVideoLutLibrary(context: Context) {
     }
 
     companion object {
-        /** Room for a batched import of a whole series; only the selected LUT is ever resident. */
-        const val MAX_LUTS = 64
+        /** Room for several batched series; only the selected LUT is ever resident. */
+        const val MAX_LUTS = 512
         const val PICK_REQUEST = 0x4c55
         const val OFF = "off"
         const val TECHNICAL = "technical709"
