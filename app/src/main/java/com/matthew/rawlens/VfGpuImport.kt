@@ -295,6 +295,7 @@ internal object VfGpuImport {
             "  float whiteBlend = max(whiteB.r, max(whiteB.g, whiteB.b));" +
             "  cam = mix(cam, u_cameraWhite, whiteBlend);" +
             "  cam *= exp2(u_exposureEv);" +
+            "  cam = wb_shift(cam);" +
             "  enc = vfToneLut(u_camToAces * cam);" +
             " }" +
             " vec3 preLut = enc; enc = look_grade(preLut, photoCube(preLut));" +
@@ -446,6 +447,7 @@ internal object VfGpuImport {
             // ESSL 1.00 has no guaranteed highp fragment precision, so the grade is a
             // pass-through here; the LUT is a pass-through on this legacy fallback too.
             "uniform vec3 u_look_grade; vec3 look_grade(vec3 beforeLut, vec3 afterLut) { return afterLut; }\n" +
+            "vec3 wb_shift(vec3 linearColour) { return linearColour; }\n" +
             LENS_GAIN_ES1 +
             "void main() { vec4 b = texture2D(raw, tex); b *= vfLensGain(tex);" +
             TONEMAP_TAIL_TEMPLATE.replace("@OUT@", "gl_FragColor")

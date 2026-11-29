@@ -65,6 +65,8 @@ internal object ForkLocalization {
         "Photo LUT" to "照片 LUT", "LUT series" to "LUT 系列", "LUT intensity" to "LUT 强度",
         "Current LUT" to "当前 LUT", "Colour Chrome Effect" to "色彩效果",
         "Colour FX Blue" to "色彩FX蓝", "Import .cube" to "导入 .cube",
+        "White balance shift" to "白平衡偏移", "Red / Cyan" to "红 / 青",
+        "Blue / Yellow" to "蓝 / 黄", "Reset white balance shift" to "重置白平衡偏移",
         "Adjust" to "调整", "Look" to "风格",
     )
 

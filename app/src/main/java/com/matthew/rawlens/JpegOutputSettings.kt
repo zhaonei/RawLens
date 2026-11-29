@@ -105,10 +105,18 @@ data class JpegOutputSettings(
     /** Colour FX Blue (cyan / blue) in stops, 0..3; 0 = off. */
     val fujiColourFxBlue: Float = 0f,
     /** Selected LUT strength, 0..1. */
-    val lutIntensity: Float = 1f
+    val lutIntensity: Float = 1f,
+    /** White-balance shift toward red (+) or cyan (-), -1..1. */
+    val wbShiftRedCyan: Float = 0f,
+    /** White-balance shift toward blue (+) or yellow (-), -1..1. */
+    val wbShiftBlueYellow: Float = 0f
 ) {
     /** Display-side grade carried next to the LUT into every renderer. */
-    val lookGrade: LookGrade get() = LookGrade(fujiColourChrome, fujiColourFxBlue, lutIntensity)
+    val lookGrade: LookGrade
+        get() = LookGrade(
+            fujiColourChrome, fujiColourFxBlue, lutIntensity,
+            wbShiftRedCyan, wbShiftBlueYellow,
+        )
 
     /**
      * Expand the existing AgX shadow range to restore middle grey after protection.
@@ -158,6 +166,8 @@ data class JpegOutputSettings(
             fujiColourChrome = bounded(fujiColourChrome, 0f, LookGradeShader.MAX_STOPS, 0f),
             fujiColourFxBlue = bounded(fujiColourFxBlue, 0f, LookGradeShader.MAX_STOPS, 0f),
             lutIntensity = bounded(lutIntensity, 0f, 1f, 1f),
+            wbShiftRedCyan = bounded(wbShiftRedCyan, -1f, 1f, 0f),
+            wbShiftBlueYellow = bounded(wbShiftBlueYellow, -1f, 1f, 0f),
             toneLook = toneLook.bounded(),
             centerWeight = bounded(centerWeight, 0f, 3f, 0f),
             gainmapQuality = gainmapQuality.coerceIn(1, 100),

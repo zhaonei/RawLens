@@ -51,7 +51,7 @@ internal object BguSlice {
             LookGradeShader.GLSL + "\n" +
             "void main() {\n" +
             "  vec4 q = texture(uGuide, tex);\n" +
-            "  vec3 g = encodeGuide(vec3(q.r, (q.g + q.b) * 0.5, q.a));\n" +
+            "  vec3 g = encodeGuide(wb_shift(vec3(q.r, (q.g + q.b) * 0.5, q.a)));\n" +
             "  float luma = clamp(dot(g, vec3(0.25, 0.5, 0.25)), 0.0, 1.0);\n" +
             "  vec3 cell = vec3(tex.x * uScale.x, tex.y * uScale.y, luma * uScale.z);\n" +
             "  vec3 n = (cell + vec3(0.5)) / uGridDim;\n" +

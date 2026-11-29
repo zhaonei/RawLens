@@ -59,7 +59,9 @@ internal object MergeScreenSettings {
         toneLook = ToneLookSettings.load(prefs),
         fujiColourChrome = prefs.getFloat(LookGradeShader.KEY_COLOUR_CHROME, 0f),
         fujiColourFxBlue = prefs.getFloat(LookGradeShader.KEY_COLOUR_FX_BLUE, 0f),
-        lutIntensity = lutIntensity
+        lutIntensity = lutIntensity,
+        wbShiftRedCyan = prefs.getFloat(WhiteBalanceShift.KEY_RED_CYAN, 0f),
+        wbShiftBlueYellow = prefs.getFloat(WhiteBalanceShift.KEY_BLUE_YELLOW, 0f)
     ).resolvedForPlatform()
 
     /** JPEG XL container options (darktable parity); same defaults as MainActivity. */

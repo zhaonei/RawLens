@@ -3,6 +3,7 @@
 package com.matthew.rawlens
 
 import android.opengl.GLES20 as GL
+import kotlin.math.pow
 
 /** Display grade frozen with the JPEG contract: the two Fujifilm-style deepenings and LUT strength. */
 data class LookGrade(
@@ -12,7 +13,37 @@ data class LookGrade(
     val colourFxBlue: Float = 0f,
     /** 1 = the selected LUT at full strength, 0 = straight through. */
     val lutIntensity: Float = 1f,
+    /** White-balance shift toward red (+) or cyan (-), -1..1. */
+    val wbRedCyan: Float = 0f,
+    /** White-balance shift toward blue (+) or yellow (-), -1..1. */
+    val wbBlueYellow: Float = 0f,
 )
+
+/**
+ * Fujifilm-style white-balance shift: a creative tint of the scene, applied as per-channel
+ * gains on the linear picture before the tone mapper, so neutrals move the way a camera's
+ * WB shift moves them. Two axes, R-C horizontal and B-Y vertical; green takes the residual
+ * so the overall brightness stays put.
+ */
+internal object WhiteBalanceShift {
+    const val KEY_RED_CYAN = "wb_shift_red_cyan"
+    const val KEY_BLUE_YELLOW = "wb_shift_blue_yellow"
+
+    /** A third of a stop per axis at the rim: a visible cast, not a different white balance. */
+    private const val MAX_STOP = 0.35f
+
+    fun gains(redCyan: Float, blueYellow: Float): FloatArray {
+        val r = redCyan.takeIf(Float::isFinite)?.coerceIn(-1f, 1f) ?: 0f
+        val b = blueYellow.takeIf(Float::isFinite)?.coerceIn(-1f, 1f) ?: 0f
+        val rs = r * MAX_STOP
+        val bs = b * MAX_STOP
+        return floatArrayOf(
+            2f.pow(rs),
+            2f.pow(-(rs + bs) * 0.5f),
+            2f.pow(bs),
+        )
+    }
+}
 
 /**
  * The grade sits on the encoded picture, after the tone mapper and the photo LUT, in the
@@ -38,6 +69,8 @@ internal object LookGradeShader {
     // must stay the pre-existing full-strength LUT rather than silently disabling it.
     val GLSL = """
 uniform highp vec3 u_look_grade;   // x = Colour Chrome, y = Colour FX Blue, z = 1 - LUT intensity
+uniform highp vec3 u_wb_shift;     // per-channel gain minus one; zero is neutral
+highp vec3 wb_shift(highp vec3 linearColour) { return linearColour * (vec3(1.0) + u_wb_shift); }
 highp float lg_hue(highp vec3 c) {
     highp float mx = max(c.r, max(c.g, c.b));
     highp float mn = min(c.r, min(c.g, c.b));
@@ -79,15 +112,30 @@ highp vec3 look_grade(highp vec3 beforeLut, highp vec3 afterLut) {
 
 /** Binds [LookGradeShader] for whichever program is current; a program without it is fine. */
 internal class LookGradeGl {
-    private val locations = HashMap<Int, Int>()
+    private class Locations(val grade: Int, val whiteBalance: Int)
+    private val locations = HashMap<Int, Locations>()
     private val values = FloatArray(3)
+    private val wbValues = FloatArray(3)
 
     fun bind(program: Int, grade: LookGrade) {
-        val location = locations.getOrPut(program) { GL.glGetUniformLocation(program, "u_look_grade") }
-        if (location < 0) return
-        values[0] = LookGradeShader.amount(grade.colourChrome)
-        values[1] = LookGradeShader.amount(grade.colourFxBlue)
-        values[2] = 1f - grade.lutIntensity.coerceIn(0f, 1f)
-        GL.glUniform3fv(location, 1, values, 0)
+        val u = locations.getOrPut(program) {
+            Locations(
+                GL.glGetUniformLocation(program, "u_look_grade"),
+                GL.glGetUniformLocation(program, "u_wb_shift"),
+            )
+        }
+        if (u.grade >= 0) {
+            values[0] = LookGradeShader.amount(grade.colourChrome)
+            values[1] = LookGradeShader.amount(grade.colourFxBlue)
+            values[2] = 1f - grade.lutIntensity.coerceIn(0f, 1f)
+            GL.glUniform3fv(u.grade, 1, values, 0)
+        }
+        if (u.whiteBalance >= 0) {
+            val gains = WhiteBalanceShift.gains(grade.wbRedCyan, grade.wbBlueYellow)
+            wbValues[0] = gains[0] - 1f
+            wbValues[1] = gains[1] - 1f
+            wbValues[2] = gains[2] - 1f
+            GL.glUniform3fv(u.whiteBalance, 1, wbValues, 0)
+        }
     }
 }

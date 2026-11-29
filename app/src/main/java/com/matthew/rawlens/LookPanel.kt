@@ -78,6 +78,8 @@ private fun MainActivity.persistLookSettings(settings: JpegOutputSettings) {
         putBoolean(MainActivity.KEY_JPEG_DISPLAY_P3, settings.displayP3)
         putFloat(LookGradeShader.KEY_COLOUR_CHROME, settings.fujiColourChrome)
         putFloat(LookGradeShader.KEY_COLOUR_FX_BLUE, settings.fujiColourFxBlue)
+        putFloat(WhiteBalanceShift.KEY_RED_CYAN, settings.wbShiftRedCyan)
+        putFloat(WhiteBalanceShift.KEY_BLUE_YELLOW, settings.wbShiftBlueYellow)
         putInt(MainActivity.KEY_JPEG_QUALITY, settings.jpegQuality)
         putBoolean(MainActivity.KEY_JPEG_ULTRA_HDR, settings.ultraHdr)
         settings.toneLook.save(this)
@@ -341,6 +343,48 @@ internal fun MainActivity.showLookPanel() {
     }
     toggle("Display P3", current.displayP3) { settings, on -> settings.copy(displayP3 = on) }
 
+    section("白平衡偏移")
+    note("四向色盘：左右为红—青，上下为蓝—黄；拖动即时预览，松手保存。")
+    val pad = WhiteBalanceShiftPad(this)
+    pad.redCyan = current.wbShiftRedCyan
+    pad.blueYellow = current.wbShiftBlueYellow
+    val padValue = TextView(this).apply {
+        text = wbShiftLabel(pad.redCyan, pad.blueYellow)
+        textSize = 13f
+        setTextColor(getColor(R.color.text_primary))
+        gravity = Gravity.CENTER
+        setPadding(dp(4), dp(4), dp(4), dp(2))
+    }
+    pad.onChanged = { r, b ->
+        padValue.text = wbShiftLabel(r, b)
+        preview(current.copy(wbShiftRedCyan = r, wbShiftBlueYellow = b))
+    }
+    pad.onSettled = {
+        val next = current.copy(wbShiftRedCyan = pad.redCyan, wbShiftBlueYellow = pad.blueYellow)
+        if (!commit(next)) {
+            pad.redCyan = current.wbShiftRedCyan
+            pad.blueYellow = current.wbShiftBlueYellow
+            padValue.text = wbShiftLabel(pad.redCyan, pad.blueYellow)
+            preview(current)
+        }
+    }
+    column.addView(pad, LinearLayout.LayoutParams(dp(250), dp(250)).apply {
+        gravity = Gravity.CENTER_HORIZONTAL
+        topMargin = dp(4)
+    })
+    column.addView(padValue)
+    column.addView(actionButton("重置白平衡偏移") {
+        pad.redCyan = 0f
+        pad.blueYellow = 0f
+        padValue.text = wbShiftLabel(0f, 0f)
+        if (!commit(current.copy(wbShiftRedCyan = 0f, wbShiftBlueYellow = 0f))) {
+            pad.redCyan = current.wbShiftRedCyan
+            pad.blueYellow = current.wbShiftBlueYellow
+            padValue.text = wbShiftLabel(pad.redCyan, pad.blueYellow)
+            preview(current)
+        }
+    }, LinearLayout.LayoutParams(-1, dp(44)))
+
     section("富士")
     note("色彩加深：按色相与亮度加层次，暗部与中间调加深、高光保持，不做全局饱和度提升。")
     val fujiStops = listOf(0f, 0.5f, 1f, 1.5f, 2f, 2.5f, 3f)
@@ -427,6 +471,13 @@ internal fun MainActivity.cyclePhotoLut(direction: Int) {
 
 private fun formatEvStops(stops: Float?): String =
     if (stops == null) "0.0 EV" else String.format(Locale.US, "%+.1f EV", stops)
+
+/** Fuji-style steps: each axis reads -9..+9 at the rim. */
+private fun wbShiftLabel(redCyan: Float, blueYellow: Float): String {
+    fun axis(name: String, value: Float) =
+        String.format(Locale.US, "%s %+d", name, Math.round(value * 9f))
+    return "${axis("R/C", redCyan)} · ${axis("B/Y", blueYellow)}"
+}
 
 private fun formatStops(value: Float): String =
     if (value % 1f == 0f) value.toInt().toString() else String.format(Locale.US, "%.1f", value)

@@ -86,7 +86,7 @@ void main() {
     cameraRgb = mix(cameraRgb, u_camera_white_normalized, whiteBlend);
 
     cameraRgb += denoised_luma(outputPixel) / u_demosaic_unbalance;
-    highp vec3 sceneAcescg = u_camera_to_acescg * cameraRgb;
+    highp vec3 sceneAcescg = wb_shift(u_camera_to_acescg * cameraRgb);
     highp vec3 balancedAcescg = camera_tone_balance(sceneAcescg);
     highp vec3 balancedRec2020 = ACESCG_TO_REC2020_D65 * balancedAcescg;
     highp mat3 outputMatrix = u_display_p3 != 0 ? REC2020_TO_DISPLAY_P3 : REC2020_TO_SRGB;

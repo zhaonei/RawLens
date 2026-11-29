@@ -242,7 +242,7 @@ void main() {
         return;
     }
     highp vec4 sceneSample = imageLoad(img_scene, scenePixel);
-    highp vec3 sceneAcescg = sceneSample.rgb;
+    highp vec3 sceneAcescg = wb_shift(sceneSample.rgb);
     ivec2 gainPixel = pixel;
     bool writeGain = EFFECTIVE_WRITE_GAINMAP != 0 && EFFECTIVE_GAINMAP_ONLY != 0;
     highp vec3 balancedAcescg = camera_tone_balance(sceneAcescg);
