@@ -209,7 +209,8 @@ internal fun MainActivity.showLookPanel() {
         }
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for (value in values) {
-            val button = TextView(this).apply {
+            val button = TextView(this)
+            button.apply {
                 text = label(value)
                 textSize = 12f
                 gravity = Gravity.CENTER
@@ -352,8 +353,8 @@ internal fun MainActivity.showLookPanel() {
     column.addView(lutTitle)
     column.addView(LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
-        addView(actionButton("上一张") { cyclePhotoLut(-1) }, LinearLayout.LayoutParams(0, dp(44), 1f))
-        addView(View(this), LinearLayout.LayoutParams(dp(8), dp(44)))
+        addView(actionButton("上一张") { cyclePhotoLut(-1) },
+            LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })
         addView(actionButton("下一张") { cyclePhotoLut(1) }, LinearLayout.LayoutParams(0, dp(44), 1f))
     })
     column.addView(actionButton("LUT 系列") { showLutDrawer() }, LinearLayout.LayoutParams(-1, dp(44)))
