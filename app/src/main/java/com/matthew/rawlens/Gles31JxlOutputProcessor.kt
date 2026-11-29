@@ -44,13 +44,14 @@ internal class JxlGpuOutputException(message: String) : IllegalStateException(me
  */
 class Gles31JxlOutputProcessor(context: Context) {
     private val shaderSource = context.applicationContext.assets.open(SHADER).bufferedReader().use {
-        it.readText().replace("// PHOTO_CUBE", PhotoLutGl.glsl).replace("// SIGMOID_FUNCTIONS", CameraToneBalance.glsl + "\n" + SigmoidDisplayTransform.glsl + "\n" + Aces2DisplayTransform.glsl)
+        it.readText().replace("// PHOTO_CUBE", PhotoLutGl.glsl + "\n" + LookGradeShader.GLSL).replace("// SIGMOID_FUNCTIONS", CameraToneBalance.glsl + "\n" + SigmoidDisplayTransform.glsl + "\n" + Aces2DisplayTransform.glsl)
     }.replace("binding = 1, rgba8", "binding = 1, rgba16f")
 
     // Invoked inside Gles31AmazeProcessor.process(), on its persistent writer
     // EGL context. Same per-context ownership discipline as the JPEG side.
     private val aces2 = Aces2Gl()
     private val photoLut = PhotoLutGl()
+    private val lookGrade = LookGradeGl()
     private var program = 0
     private var programThread: Thread? = null
     private var framebuffer = 0
@@ -102,6 +103,7 @@ class Gles31JxlOutputProcessor(context: Context) {
             val outputProgram = outputProgram()
             GLES31.glUseProgram(outputProgram)
             photoLut.bind(outputProgram, resolvedLook.photoLut)
+            lookGrade.bind(outputProgram, resolvedLook.lookGrade)
             GLES31.glBindImageTexture(
                 0, scene.textureId, 0, false, 0, GLES31.GL_READ_ONLY, GLES30.GL_RGBA16F
             )

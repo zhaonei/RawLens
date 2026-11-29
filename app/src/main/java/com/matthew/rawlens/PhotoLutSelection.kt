@@ -25,6 +25,15 @@ internal class PhotoLutSelection(context: Context) {
 
     val selected: String get() = prefs.getString("selected", EncodedVideoLutLibrary.OFF) ?: EncodedVideoLutLibrary.OFF
 
+    /** Strength of the selected LUT in the finished picture; 1 keeps the LUT as authored. */
+    var intensity: Float
+        get() = prefs.getFloat(LookGradeShader.KEY_LUT_INTENSITY, 1f)
+            .takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 1f
+        set(value) {
+            require(value.isFinite())
+            prefs.edit().putFloat(LookGradeShader.KEY_LUT_INTENSITY, value.coerceIn(0f, 1f)).apply()
+        }
+
     fun current(): PhotoLutLook? {
         val id = selected
         if (id != loadedId) {

@@ -47,7 +47,7 @@ internal class EncodedVideoLutLibrary(context: Context) {
 
     /** Bounded copy into private storage; publish only after full parse succeeds. */
     fun import(uri: Uri, selectForVideo: Boolean = true): Pair<String, CubeLut> {
-        require(entries().size < 16) { "Library is full (16 LUTs); remove one first" }
+        require(entries().size < MAX_LUTS) { "Library is full ($MAX_LUTS LUTs); remove one first" }
         val id = UUID.randomUUID().toString() + ".cube"
         val temp = File(directory, "$id.tmp")
         try {
@@ -85,6 +85,8 @@ internal class EncodedVideoLutLibrary(context: Context) {
     }
 
     companion object {
+        /** Room for a batched import of a whole series; only the selected LUT is ever resident. */
+        const val MAX_LUTS = 64
         const val PICK_REQUEST = 0x4c55
         const val OFF = "off"
         const val TECHNICAL = "technical709"

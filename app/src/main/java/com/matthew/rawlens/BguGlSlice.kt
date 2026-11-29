@@ -140,10 +140,12 @@ internal class BguGlSlice {
     }
 
     private val photoLutGl = PhotoLutGl()
+    private val lookGradeGl = LookGradeGl()
 
     fun draw(
         eglImage: Long, cpuGuide: ByteBuffer?, geo: BguGuideGeo,
-        rotation: Int, mirrored: Boolean, viewW: Int, viewH: Int, fit: IntArray, photoLut: PhotoLutLook? = null
+        rotation: Int, mirrored: Boolean, viewW: Int, viewH: Int, fit: IntArray,
+        photoLut: PhotoLutLook? = null, grade: LookGrade = LookGrade()
     ): Boolean {
         if (viewW <= 0 || viewH <= 0) return true
         val guideTex = if (cpuGuide != null) {
@@ -183,6 +185,7 @@ internal class BguGlSlice {
             GLES30.glUniform1i(units[i], 1 + i)
         }
         photoLutGl.bind(program, photoLut)
+        lookGradeGl.bind(program, grade)
         val s = BguFit.DEFAULT_S.toFloat()
         val r = BguFit.DEFAULT_R
         // Geometry belongs to the uploaded fit, which may lag guide resizing.

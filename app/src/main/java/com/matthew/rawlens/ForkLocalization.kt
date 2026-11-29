@@ -60,6 +60,12 @@ internal object ForkLocalization {
         "Close" to "关闭", "Back" to "返回", "OK" to "确定", "Yes" to "是", "No" to "否",
         "On" to "开", "Off" to "关", "Auto" to "自动", "Manual" to "手动",
         "Disabled" to "已关闭", "Enabled" to "已开启", "Default" to "默认",
+        // Fork LOOK panel / LUT drawer (the labels themselves are Chinese; these cover
+        // the English equivalents that may still reach a TextView from shared code).
+        "Photo LUT" to "照片 LUT", "LUT series" to "LUT 系列", "LUT intensity" to "LUT 强度",
+        "Current LUT" to "当前 LUT", "Colour Chrome Effect" to "色彩效果",
+        "Colour FX Blue" to "色彩FX蓝", "Import .cube" to "导入 .cube",
+        "Adjust" to "调整", "Look" to "风格",
     )
 
     /** Whole-word rewrites for strings the app assembles at runtime. */

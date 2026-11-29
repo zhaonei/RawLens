@@ -957,6 +957,7 @@ class MainActivity : Activity() {
             true
         }
         wireLkrZoomChip()
+        wireLookChips()
         ettrQuick.setOnClickListener { toggleEttr() }
         hdrQuick.setOnClickListener { toggleHdrEnabled() }
         timerQuick.setOnClickListener { cycleTimer() }
@@ -1277,6 +1278,10 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == PHOTO_LUT_PICK_REQUEST) {
             handlePhotoLutResult(resultCode, data)
+            return
+        }
+        if (requestCode == PHOTO_LUT_BATCH_REQUEST) {
+            handlePhotoLutBatchResult(resultCode, data)
             return
         }
         if (requestCode == EncodedVideoLutLibrary.PICK_REQUEST) {
@@ -4048,6 +4053,9 @@ class MainActivity : Activity() {
     }
 
     internal val photoLuts by lazy { PhotoLutSelection(this) }
+    internal val photoLutSeries by lazy { PhotoLutSeriesStore(this) }
+    /** Series a pending batch import lands in; null when no batch is in flight. */
+    internal var pendingLutSeries: String? = null
 
     internal fun jpegOutputSettings(): JpegOutputSettings = JpegOutputSettings(
         photoLut = photoLuts.current(),
@@ -4087,7 +4095,10 @@ class MainActivity : Activity() {
         hlReconstruction = HighlightReconstructionDefaults.read(lensPreferences()),
         mono = MonoSettings.read(lensPreferences()),
         portrait = PortraitSettings.read(lensPreferences()),
-        toneLook = ToneLookSettings.load(lensPreferences())
+        toneLook = ToneLookSettings.load(lensPreferences()),
+        fujiColourChrome = lensPreferences().getFloat(LookGradeShader.KEY_COLOUR_CHROME, 0f),
+        fujiColourFxBlue = lensPreferences().getFloat(LookGradeShader.KEY_COLOUR_FX_BLUE, 0f),
+        lutIntensity = photoLuts.intensity
     ).resolvedForPlatform()
 
     /** JPEG XL container options (darktable parity); defaults resolve to 16-bit lossless. */
@@ -4671,6 +4682,7 @@ class MainActivity : Activity() {
                 else "LK-R HDR: needs LK-R. Turn LK-R on to use HDR."
         }
         updateLkrZoomChip()
+        updateLookChips()
         setQuickTileState(hdrPlus, hdrPlusSettings.enabled)
         setQuickTileState(ettr, ettrEnabled)
         // Video (RAW / Encoded Video) records continuous frames: still-only

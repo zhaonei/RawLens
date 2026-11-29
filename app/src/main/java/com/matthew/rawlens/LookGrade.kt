@@ -1,0 +1,93 @@
+// SPDX-FileCopyrightText: 2026 RawLens contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+package com.matthew.rawlens
+
+import android.opengl.GLES20 as GL
+
+/** Display grade frozen with the JPEG contract: the two Fujifilm-style deepenings and LUT strength. */
+data class LookGrade(
+    /** Colour Chrome Effect in stops, 0..[LookGradeShader.MAX_STOPS]; 0 is off. */
+    val colourChrome: Float = 0f,
+    /** Colour FX Blue in stops, 0..[LookGradeShader.MAX_STOPS]; 0 is off. */
+    val colourFxBlue: Float = 0f,
+    /** 1 = the selected LUT at full strength, 0 = straight through. */
+    val lutIntensity: Float = 1f,
+)
+
+/**
+ * The grade sits on the encoded picture, after the tone mapper and the photo LUT, in the
+ * same pass as both: one hue read, one gain, no extra buffer.
+ *
+ * A deepening, not a saturation slider: the affected hues are darkened in the shadows and
+ * midtones (the highlights keep their brightness), and only that local hue gets a small
+ * chroma lift. Neutral pixels never enter a window because the chroma gate closes first, and
+ * skin (low-chroma orange) is held back so faces do not go muddy.
+ */
+internal object LookGradeShader {
+    const val KEY_COLOUR_CHROME = "fuji_colour_chrome"
+    const val KEY_COLOUR_FX_BLUE = "fuji_colour_fx_blue"
+    const val KEY_LUT_INTENSITY = "photo_lut_intensity"
+
+    /** The strongest chip carries the whole effect; the steps are 0.5 up to 3. */
+    const val MAX_STOPS = 3f
+
+    fun amount(stops: Float): Float =
+        (if (stops.isFinite()) stops else 0f).coerceIn(0f, MAX_STOPS) / MAX_STOPS
+
+    // z is 1 - LUT intensity on purpose: an unbound uniform reads as zero, and zero here
+    // must stay the pre-existing full-strength LUT rather than silently disabling it.
+    val GLSL = """
+uniform highp vec3 u_look_grade;   // x = Colour Chrome, y = Colour FX Blue, z = 1 - LUT intensity
+highp float lg_hue(highp vec3 c) {
+    highp float mx = max(c.r, max(c.g, c.b));
+    highp float mn = min(c.r, min(c.g, c.b));
+    highp float d = mx - mn;
+    if (d < 0.00001) return 0.0;
+    highp float h = (mx == c.r) ? (c.g - c.b) / d
+        : ((mx == c.g) ? (c.b - c.r) / d + 2.0 : (c.r - c.g) / d + 4.0);
+    return mod(h, 6.0) * 60.0;
+}
+// 1 inside [b, c], 0 outside [a, d]; the red window wraps through 0 deg.
+highp float lg_window(highp float h, highp float a, highp float b, highp float c, highp float d) {
+    return smoothstep(a, b, h) * (1.0 - smoothstep(c, d, h));
+}
+highp vec3 look_grade(highp vec3 beforeLut, highp vec3 afterLut) {
+    highp vec3 c = mix(beforeLut, afterLut, 1.0 - clamp(u_look_grade.z, 0.0, 1.0));
+    if (u_look_grade.x <= 0.0 && u_look_grade.y <= 0.0) return c;
+    highp float mx = max(c.r, max(c.g, c.b));
+    highp float chroma = mx - min(c.r, min(c.g, c.b));
+    if (chroma < 0.02) return c;
+    highp float h = lg_hue(c);
+    highp float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    highp float tone = (1.0 - smoothstep(0.42, 0.92, luma)) * smoothstep(0.006, 0.05, luma);
+    highp float reach = smoothstep(0.02, 0.28, chroma);
+    // Red / orange / yellow and green for the warm look; cyan / blue for the cool one.
+    highp float warm = max(lg_window(h, 340.0, 355.0, 55.0, 70.0),
+                           lg_window(h, 80.0, 95.0, 150.0, 165.0));
+    highp float cool = lg_window(h, 170.0, 185.0, 235.0, 255.0);
+    highp float skin = lg_window(h, 8.0, 16.0, 38.0, 52.0) * (1.0 - smoothstep(0.30, 0.55, chroma));
+    highp float warmAmount = u_look_grade.x * warm * tone * reach * (1.0 - 0.75 * skin);
+    highp float coolAmount = u_look_grade.y * cool * tone * reach;
+    highp float gain = 1.0 - 0.30 * warmAmount - 0.26 * coolAmount;
+    highp vec3 graded = c * gain;
+    highp float y = dot(graded, vec3(0.2126, 0.7152, 0.0722));
+    graded = vec3(y) + (graded - vec3(y)) * (1.0 + 0.18 * max(warmAmount, coolAmount));
+    return clamp(graded, 0.0, 1.0);
+}
+""".trimIndent()
+}
+
+/** Binds [LookGradeShader] for whichever program is current; a program without it is fine. */
+internal class LookGradeGl {
+    private val locations = HashMap<Int, Int>()
+    private val values = FloatArray(3)
+
+    fun bind(program: Int, grade: LookGrade) {
+        val location = locations.getOrPut(program) { GL.glGetUniformLocation(program, "u_look_grade") }
+        if (location < 0) return
+        values[0] = LookGradeShader.amount(grade.colourChrome)
+        values[1] = LookGradeShader.amount(grade.colourFxBlue)
+        values[2] = 1f - grade.lutIntensity.coerceIn(0f, 1f)
+        GL.glUniform3fv(location, 1, values, 0)
+    }
+}

@@ -102,7 +102,8 @@ void main() {
     }
     else outputLinear = compress_output_gamut(outputMatrix * agx_base(balancedAcescg));
     highp vec3 baseLinear = clamp(outputLinear, 0.0, 1.0);
-    highp vec3 encoded = photoCube((u_basic == 1) ? basicEncoded : srgb_oetf(baseLinear));
+    highp vec3 preLut = (u_basic == 1) ? basicEncoded : srgb_oetf(baseLinear);
+    highp vec3 encoded = look_grade(preLut, photoCube(preLut));
     highp vec3 dither = vec3(
         hash01(outputPixel, 0u), hash01(outputPixel, 1u), hash01(outputPixel, 2u)
     ) - 0.5;
