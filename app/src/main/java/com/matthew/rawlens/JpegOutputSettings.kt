@@ -109,13 +109,15 @@ data class JpegOutputSettings(
     /** White-balance shift toward red (+) or cyan (-), -1..1. */
     val wbShiftRedCyan: Float = 0f,
     /** White-balance shift toward blue (+) or yellow (-), -1..1. */
-    val wbShiftBlueYellow: Float = 0f
+    val wbShiftBlueYellow: Float = 0f,
+    /** The LUT takes scene-linear values before the tone mapper instead of display sRGB. */
+    val photoLutLinear: Boolean = false
 ) {
     /** Display-side grade carried next to the LUT into every renderer. */
     val lookGrade: LookGrade
         get() = LookGrade(
             fujiColourChrome, fujiColourFxBlue, lutIntensity,
-            wbShiftRedCyan, wbShiftBlueYellow,
+            wbShiftRedCyan, wbShiftBlueYellow, photoLutLinear,
         )
 
     /**

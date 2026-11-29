@@ -51,7 +51,7 @@ internal object BguSlice {
             LookGradeShader.GLSL + "\n" +
             "void main() {\n" +
             "  vec4 q = texture(uGuide, tex);\n" +
-            "  vec3 g = encodeGuide(wb_shift(vec3(q.r, (q.g + q.b) * 0.5, q.a)));\n" +
+            "  vec3 g = encodeGuide(lut_linear_grade(wb_shift(vec3(q.r, (q.g + q.b) * 0.5, q.a))));\n" +
             "  float luma = clamp(dot(g, vec3(0.25, 0.5, 0.25)), 0.0, 1.0);\n" +
             "  vec3 cell = vec3(tex.x * uScale.x, tex.y * uScale.y, luma * uScale.z);\n" +
             "  vec3 n = (cell + vec3(0.5)) / uGridDim;\n" +
@@ -60,7 +60,9 @@ internal object BguSlice {
             "  vec4 r2 = texture(uGrid2, n);\n" +
             "  vec4 gh = vec4(g, 1.0);\n" +
             "  vec3 developed = vec3(dot(gh, r0), dot(gh, r1), dot(gh, r2));\n" +
-            "  vec3 enc = look_grade(clamp(developed, 0.0, 1.0), photoCube(clamp(developed, 0.0, 1.0)));\n" +
+            "  vec3 preLut = clamp(developed, 0.0, 1.0);\n" +
+            "  vec3 displayLut = photoCube(clamp(developed, 0.0, 1.0));\n" +
+            "  vec3 enc = (u_lut_linear != 0) ? fuji_grade(preLut) : look_grade(preLut, displayLut);\n" +
             "  highp vec2 p = gl_FragCoord.xy;\n" +
             "  enc += vec3(ign(p, 0.0) - 0.5, ign(p, 1.0) - 0.5, ign(p, 2.0) - 0.5) / 255.0;\n" +
             "  fragColor = vec4(enc, 1.0);\n" +

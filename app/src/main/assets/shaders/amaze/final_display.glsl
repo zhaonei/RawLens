@@ -86,7 +86,7 @@ void main() {
     cameraRgb = mix(cameraRgb, u_camera_white_normalized, whiteBlend);
 
     cameraRgb += denoised_luma(outputPixel) / u_demosaic_unbalance;
-    highp vec3 sceneAcescg = wb_shift(u_camera_to_acescg * cameraRgb);
+    highp vec3 sceneAcescg = lut_linear_grade(wb_shift(u_camera_to_acescg * cameraRgb));
     highp vec3 balancedAcescg = camera_tone_balance(sceneAcescg);
     highp vec3 balancedRec2020 = ACESCG_TO_REC2020_D65 * balancedAcescg;
     highp mat3 outputMatrix = u_display_p3 != 0 ? REC2020_TO_DISPLAY_P3 : REC2020_TO_SRGB;
@@ -103,7 +103,7 @@ void main() {
     else outputLinear = compress_output_gamut(outputMatrix * agx_base(balancedAcescg));
     highp vec3 baseLinear = clamp(outputLinear, 0.0, 1.0);
     highp vec3 preLut = (u_basic == 1) ? basicEncoded : srgb_oetf(baseLinear);
-    highp vec3 encoded = look_grade(preLut, photoCube(preLut));
+    highp vec3 encoded = (u_lut_linear != 0) ? fuji_grade(preLut) : look_grade(preLut, photoCube(preLut));
     highp vec3 dither = vec3(
         hash01(outputPixel, 0u), hash01(outputPixel, 1u), hash01(outputPixel, 2u)
     ) - 0.5;

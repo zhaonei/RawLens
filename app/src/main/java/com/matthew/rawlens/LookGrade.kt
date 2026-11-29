@@ -17,6 +17,8 @@ data class LookGrade(
     val wbRedCyan: Float = 0f,
     /** White-balance shift toward blue (+) or yellow (-), -1..1. */
     val wbBlueYellow: Float = 0f,
+    /** Feed the LUT scene-linear before the tone mapper instead of display sRGB after it. */
+    val lutLinear: Boolean = false,
 )
 
 /**
@@ -58,6 +60,7 @@ internal object LookGradeShader {
     const val KEY_COLOUR_CHROME = "fuji_colour_chrome"
     const val KEY_COLOUR_FX_BLUE = "fuji_colour_fx_blue"
     const val KEY_LUT_INTENSITY = "photo_lut_intensity"
+    const val KEY_LUT_LINEAR = "photo_lut_linear"
 
     /** The strongest chip carries the whole effect; the steps are 0.5 up to 3. */
     const val MAX_STOPS = 3f
@@ -70,7 +73,12 @@ internal object LookGradeShader {
     val GLSL = """
 uniform highp vec3 u_look_grade;   // x = Colour Chrome, y = Colour FX Blue, z = 1 - LUT intensity
 uniform highp vec3 u_wb_shift;     // per-channel gain minus one; zero is neutral
+uniform highp int u_lut_linear;    // 1 = the LUT takes scene-linear input, before the tone mapper
 highp vec3 wb_shift(highp vec3 linearColour) { return linearColour * (vec3(1.0) + u_wb_shift); }
+highp vec3 lut_linear_grade(highp vec3 linearColour) {
+    if (u_lut_linear == 0) return linearColour;
+    return mix(linearColour, photoCube(linearColour), 1.0 - clamp(u_look_grade.z, 0.0, 1.0));
+}
 highp float lg_hue(highp vec3 c) {
     highp float mx = max(c.r, max(c.g, c.b));
     highp float mn = min(c.r, min(c.g, c.b));
@@ -84,8 +92,11 @@ highp float lg_hue(highp vec3 c) {
 highp float lg_window(highp float h, highp float a, highp float b, highp float c, highp float d) {
     return smoothstep(a, b, h) * (1.0 - smoothstep(c, d, h));
 }
+highp vec3 fuji_grade(highp vec3 c);
 highp vec3 look_grade(highp vec3 beforeLut, highp vec3 afterLut) {
-    highp vec3 c = mix(beforeLut, afterLut, 1.0 - clamp(u_look_grade.z, 0.0, 1.0));
+    return fuji_grade(mix(beforeLut, afterLut, 1.0 - clamp(u_look_grade.z, 0.0, 1.0)));
+}
+highp vec3 fuji_grade(highp vec3 c) {
     if (u_look_grade.x <= 0.0 && u_look_grade.y <= 0.0) return c;
     highp float mx = max(c.r, max(c.g, c.b));
     highp float chroma = mx - min(c.r, min(c.g, c.b));
@@ -112,7 +123,7 @@ highp vec3 look_grade(highp vec3 beforeLut, highp vec3 afterLut) {
 
 /** Binds [LookGradeShader] for whichever program is current; a program without it is fine. */
 internal class LookGradeGl {
-    private class Locations(val grade: Int, val whiteBalance: Int)
+    private class Locations(val grade: Int, val whiteBalance: Int, val lutLinear: Int)
     private val locations = HashMap<Int, Locations>()
     private val values = FloatArray(3)
     private val wbValues = FloatArray(3)
@@ -122,6 +133,7 @@ internal class LookGradeGl {
             Locations(
                 GL.glGetUniformLocation(program, "u_look_grade"),
                 GL.glGetUniformLocation(program, "u_wb_shift"),
+                GL.glGetUniformLocation(program, "u_lut_linear"),
             )
         }
         if (u.grade >= 0) {
@@ -137,5 +149,6 @@ internal class LookGradeGl {
             wbValues[2] = gains[2] - 1f
             GL.glUniform3fv(u.whiteBalance, 1, wbValues, 0)
         }
+        if (u.lutLinear >= 0) GL.glUniform1i(u.lutLinear, if (grade.lutLinear) 1 else 0)
     }
 }

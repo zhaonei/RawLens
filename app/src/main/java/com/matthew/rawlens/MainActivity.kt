@@ -4100,7 +4100,8 @@ class MainActivity : Activity() {
         fujiColourFxBlue = lensPreferences().getFloat(LookGradeShader.KEY_COLOUR_FX_BLUE, 0f),
         lutIntensity = photoLuts.intensity,
         wbShiftRedCyan = lensPreferences().getFloat(WhiteBalanceShift.KEY_RED_CYAN, 0f),
-        wbShiftBlueYellow = lensPreferences().getFloat(WhiteBalanceShift.KEY_BLUE_YELLOW, 0f)
+        wbShiftBlueYellow = lensPreferences().getFloat(WhiteBalanceShift.KEY_BLUE_YELLOW, 0f),
+        photoLutLinear = lensPreferences().getBoolean(LookGradeShader.KEY_LUT_LINEAR, false)
     ).resolvedForPlatform()
 
     /** JPEG XL container options (darktable parity); defaults resolve to 16-bit lossless. */

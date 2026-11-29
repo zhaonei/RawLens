@@ -80,6 +80,7 @@ private fun MainActivity.persistLookSettings(settings: JpegOutputSettings) {
         putFloat(LookGradeShader.KEY_COLOUR_FX_BLUE, settings.fujiColourFxBlue)
         putFloat(WhiteBalanceShift.KEY_RED_CYAN, settings.wbShiftRedCyan)
         putFloat(WhiteBalanceShift.KEY_BLUE_YELLOW, settings.wbShiftBlueYellow)
+        putBoolean(LookGradeShader.KEY_LUT_LINEAR, settings.photoLutLinear)
         putInt(MainActivity.KEY_JPEG_QUALITY, settings.jpegQuality)
         putBoolean(MainActivity.KEY_JPEG_ULTRA_HDR, settings.ultraHdr)
         settings.toneLook.save(this)
@@ -419,6 +420,10 @@ internal fun MainActivity.showLookPanel() {
         dialog.dismiss()
         showPhotoLutSettings()
     }, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(6) })
+    toggle("LUT 在线性阶段套用（色调映射前）", current.photoLutLinear) { settings, on ->
+        settings.copy(photoLutLinear = on)
+    }
+    note("关（默认）：按显示 sRGB 输入，适合常规显示 LUT；开：把 LUT 放到色调映射前，适合给 log/线性做的 LUT，效果通常更接近后期。")
     slider("LUT 强度", 100, (current.lutIntensity * 100f).roundToInt(), { "${it}%" }) { settings, value ->
         settings.copy(lutIntensity = value / 100f)
     }

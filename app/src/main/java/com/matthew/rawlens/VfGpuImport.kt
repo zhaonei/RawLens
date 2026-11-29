@@ -296,9 +296,11 @@ internal object VfGpuImport {
             "  cam = mix(cam, u_cameraWhite, whiteBlend);" +
             "  cam *= exp2(u_exposureEv);" +
             "  cam = wb_shift(cam);" +
+            "  cam = lut_linear_grade(cam);" +
             "  enc = vfToneLut(u_camToAces * cam);" +
             " }" +
-            " vec3 preLut = enc; enc = look_grade(preLut, photoCube(preLut));" +
+            " vec3 preLut = enc; enc = (u_lut_linear != 0) ? fuji_grade(preLut)" +
+            " : look_grade(preLut, photoCube(preLut));" +
             " VFHP float d0 = ign(gl_FragCoord.xy, 0.0);" +
             " VFHP float d1 = ign(gl_FragCoord.xy, 1.0);" +
             " VFHP float d2 = ign(gl_FragCoord.xy, 2.0);" +
@@ -446,7 +448,10 @@ internal object VfGpuImport {
             "vec3 photoCube(vec3 encoded) { return encoded; }\n" +
             // ESSL 1.00 has no guaranteed highp fragment precision, so the grade is a
             // pass-through here; the LUT is a pass-through on this legacy fallback too.
-            "uniform vec3 u_look_grade; vec3 look_grade(vec3 beforeLut, vec3 afterLut) { return afterLut; }\n" +
+            "uniform vec3 u_look_grade; uniform int u_lut_linear;\n" +
+            "vec3 look_grade(vec3 beforeLut, vec3 afterLut) { return afterLut; }\n" +
+            "vec3 fuji_grade(vec3 c) { return c; }\n" +
+            "vec3 lut_linear_grade(vec3 v) { return v; }\n" +
             "vec3 wb_shift(vec3 linearColour) { return linearColour; }\n" +
             LENS_GAIN_ES1 +
             "void main() { vec4 b = texture2D(raw, tex); b *= vfLensGain(tex);" +
