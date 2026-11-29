@@ -43,8 +43,7 @@ internal fun MainActivity.updateLookChips() {
     val look = findViewById<TextView>(R.id.lookChip) ?: return
     val lut = findViewById<TextView>(R.id.lutChip) ?: return
     val shown = !isVideoMode
-    look.visibility = if (shown) View.VISIBLE else View.GONE
-    lut.visibility = if (shown) View.VISIBLE else View.GONE
+    findViewById<View>(R.id.lookChipRow)?.visibility = if (shown) View.VISIBLE else View.GONE
     (look as? RotatingContent)?.contentRotation = controlRotationDegrees
     (lut as? RotatingContent)?.contentRotation = controlRotationDegrees
     val settings = jpegOutputSettings()
@@ -56,13 +55,8 @@ internal fun MainActivity.updateLookChips() {
     look.isSelected = active
     look.setBackgroundResource(if (active) R.drawable.control_chip_active else R.drawable.control_chip)
     look.setTextColor(getColor(if (active) R.color.accent_dark else R.color.text_primary))
-    val series = photoLutSeries.seriesOf(photoLuts.selected)
     val title = settings.photoLut?.title
-    lut.text = when {
-        title == null -> "LUT"
-        series == null -> "LUT · ${shortLutTitle(title)}"
-        else -> "LUT · $series · ${shortLutTitle(title)}"
-    }
+    lut.text = if (title == null) "LUT" else "LUT · ${shortLutTitle(title)}"
     lut.isSelected = title != null
     lut.setBackgroundResource(if (title != null) R.drawable.control_chip_active else R.drawable.control_chip)
     lut.setTextColor(getColor(if (title != null) R.color.accent_dark else R.color.text_primary))
@@ -99,12 +93,14 @@ internal fun MainActivity.showLookPanel() {
     val column = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
     }
-    // The scroll container carries the panel background and is the view that rotates,
-    // so a quarter turn never clips the scrolled content against an unrotated parent.
-    val scroller = ScrollView(this).apply {
-        isFillViewport = false
+    // Fixed header above a scrolling body: the close button never scrolls away.
+    val panel = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
         setBackgroundResource(R.drawable.quick_panel)
         setPadding(dp(14), dp(4), dp(14), dp(4))
+    }
+    val scroller = ScrollView(this).apply {
+        isFillViewport = false
         addView(column)
     }
 
@@ -255,6 +251,20 @@ internal fun MainActivity.showLookPanel() {
         setOnClickListener { onClick() }
     }
 
+    val header = LinearLayout(this)
+    header.orientation = LinearLayout.HORIZONTAL
+    header.gravity = Gravity.CENTER_VERTICAL
+    header.addView(TextView(this).apply {
+        text = "LOOK"
+        textSize = 18f
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        setTextColor(getColor(R.color.text_primary))
+        setPadding(dp(4), dp(6), dp(4), dp(6))
+    }, LinearLayout.LayoutParams(0, -2, 1f))
+    header.addView(actionButton("关闭") { dialog.dismiss() }, LinearLayout.LayoutParams(dp(76), dp(40)))
+    panel.addView(header)
+    panel.addView(scroller, LinearLayout.LayoutParams(-1, 0, 1f))
+
     section("曝光")
     val evRange = controller.manualControlRange(ManualControl.EXPOSURE_COMPENSATION)
     val evStep = controller.exposureCompensationStops(1) - controller.exposureCompensationStops(0)
@@ -357,7 +367,14 @@ internal fun MainActivity.showLookPanel() {
             LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })
         addView(actionButton("下一张") { cyclePhotoLut(1) }, LinearLayout.LayoutParams(0, dp(44), 1f))
     })
-    column.addView(actionButton("LUT 系列") { showLutDrawer() }, LinearLayout.LayoutParams(-1, dp(44)))
+    column.addView(actionButton("LUT 系列（分组挑选）…") {
+        dialog.dismiss()
+        showLutDrawer()
+    }, LinearLayout.LayoutParams(-1, dp(44)))
+    column.addView(actionButton("照片 LUT（系统列表 / 导入 / 调整）…") {
+        dialog.dismiss()
+        showPhotoLutSettings()
+    }, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(6) })
     slider("LUT 强度", 100, (current.lutIntensity * 100f).roundToInt(), { "${it}%" }) { settings, value ->
         settings.copy(lutIntensity = value / 100f)
     }
@@ -367,13 +384,12 @@ internal fun MainActivity.showLookPanel() {
         settings.copy(jpegQuality = value + 1)
     }
     toggle("Ultra HDR", current.ultraHdr) { settings, on -> settings.copy(ultraHdr = on) }
+    column.addView(actionButton("更多照片设置（系统页面）…") {
+        dialog.dismiss()
+        showSettings(1)
+    }, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(8) })
 
-    column.addView(actionButton("关闭") { dialog.dismiss() }, LinearLayout.LayoutParams(-1, dp(48)).apply {
-        topMargin = dp(10)
-        bottomMargin = dp(8)
-    })
-
-    root.addView(scroller, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+    root.addView(panel, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
     dialog.setContentView(root)
     root.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
         override fun onPreDraw(): Boolean {
@@ -382,9 +398,9 @@ internal fun MainActivity.showLookPanel() {
             val availableHeight = if (quarterTurn) root.width else root.height
             val width = minOf(dp(420), availableWidth - dp(24)).coerceAtLeast(1)
             val height = minOf(dp(560), availableHeight - dp(24)).coerceAtLeast(1)
-            scroller.rotation = controlRotationDegrees
-            if (scroller.layoutParams.width != width || scroller.layoutParams.height != height) {
-                scroller.layoutParams = FrameLayout.LayoutParams(width, height, Gravity.CENTER)
+            panel.rotation = controlRotationDegrees
+            if (panel.layoutParams.width != width || panel.layoutParams.height != height) {
+                panel.layoutParams = FrameLayout.LayoutParams(width, height, Gravity.CENTER)
                 return false
             }
             return true

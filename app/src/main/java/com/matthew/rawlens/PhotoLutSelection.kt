@@ -101,7 +101,7 @@ internal fun MainActivity.showPhotoLutSettings() {
     builder.show()
 }
 
-private fun MainActivity.showPhotoLutAdjustments(id: String, look: PhotoLutLook) {
+internal fun MainActivity.showPhotoLutAdjustments(id: String, look: PhotoLutLook) {
     val inset = RawLensUi.dp(this, 16)
     val fields = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL

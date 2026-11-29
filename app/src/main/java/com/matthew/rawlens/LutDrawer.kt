@@ -56,71 +56,92 @@ internal fun MainActivity.showLutDrawer() {
     }
 }
 
-/** Second level: the series' LUTs in order on one horizontal slider, plus strength. */
+/** Second level: every LUT of the series as a vertical, scrollable pick list. */
 internal fun MainActivity.showLutSeries(series: String?) {
     val store = photoLutSeries
     val library = photoLuts.library
     val ids = store.idsIn(series, library)
     val title = series ?: PhotoLutSeriesStore.UNGROUPED
     lutPanel("$title · ${ids.size} 个") { column, dialog ->
-        if (ids.isEmpty()) {
-            column.addView(lutNote("这个系列还没有 LUT。批量导入时可直接归入本系列。"))
-        } else {
-            val selectedIndex = ids.indexOf(photoLuts.selected).coerceAtLeast(0)
-            val name = TextView(this).apply {
-                text = library.title(ids[selectedIndex])
-                textSize = 16f
-                setTextColor(getColor(R.color.text_primary))
-                gravity = Gravity.CENTER
-                setPadding(dp(4), dp(8), dp(4), dp(4))
+        val name = TextView(this).apply {
+            text = jpegOutputSettings().photoLut?.title ?: "不使用 LUT"
+            textSize = 16f
+            setTextColor(getColor(R.color.accent))
+            gravity = Gravity.CENTER
+            setPadding(dp(4), dp(4), dp(4), dp(8))
+        }
+        column.addView(name)
+
+        val labels = LinkedHashMap<String, String>()
+        labels[EncodedVideoLutLibrary.OFF] = "不使用 LUT"
+        for (id in ids) labels[id] = library.title(id)
+        val rows = LinkedHashMap<String, TextView>()
+        fun restyle(selected: String) {
+            rows.forEach { (id, row) ->
+                val on = id == selected
+                val base = labels[id] ?: id
+                row.text = if (on) "✓ $base" else base
+                row.setTextColor(getColor(if (on) R.color.accent else R.color.text_primary))
+                row.background = lutRowBackground(on)
             }
-            column.addView(name)
-            if (ids.size > 1) {
-                var picked = selectedIndex
-                column.addView(SettingsSlider(this).apply {
-                    max = ids.size - 1
-                    progress = selectedIndex
-                    setOnSettingsSliderChangeListener(object : SettingsSlider.OnSettingsSliderChangeListener {
-                        override fun onProgressChanged(bar: SettingsSlider, progress: Int, fromUser: Boolean) {
-                            picked = progress
-                            name.text = library.title(ids[progress])
-                        }
-
-                        override fun onStartTrackingTouch(bar: SettingsSlider) = Unit
-
-                        override fun onStopTrackingTouch(bar: SettingsSlider) {
-                            if (applyPhotoLut(ids[picked])) setStatus("LUT · ${library.title(ids[picked])}")
-                        }
-                    })
-                }, LinearLayout.LayoutParams(-1, dp(48)))
+        }
+        fun pick(id: String) {
+            if (id == photoLuts.selected) return
+            if (!applyPhotoLut(id)) return
+            name.text = jpegOutputSettings().photoLut?.title ?: "不使用 LUT"
+            restyle(id)
+            setStatus(if (id == EncodedVideoLutLibrary.OFF) "LUT 关" else "LUT · ${library.title(id)}")
+        }
+        for ((id, base) in labels) {
+            val row = TextView(this).apply {
+                text = base
+                textSize = 14f
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(48)
+                setPadding(dp(12), dp(6), dp(12), dp(6))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { pick(id) }
             }
-            var intensity = (jpegOutputSettings().lutIntensity * 100f).roundToInt()
-            val intensityLabel = TextView(this).apply {
-                text = "强度 $intensity%"
-                textSize = 13f
-                setTextColor(getColor(R.color.text_primary))
-                setPadding(dp(4), dp(8), dp(4), 0)
-            }
-            column.addView(intensityLabel)
-            column.addView(SettingsSlider(this).apply {
-                max = 100
-                progress = intensity
-                setOnSettingsSliderChangeListener(object : SettingsSlider.OnSettingsSliderChangeListener {
-                    override fun onProgressChanged(bar: SettingsSlider, progress: Int, fromUser: Boolean) {
-                        intensity = progress
-                        intensityLabel.text = "强度 $intensity%"
-                        if (fromUser) controller.previewAgxLive(
-                            jpegOutputSettings().copy(lutIntensity = intensity / 100f).resolvedForPlatform()
-                        )
-                    }
+            rows[id] = row
+            column.addView(row, LinearLayout.LayoutParams(-1, -2))
+        }
+        restyle(photoLuts.selected)
 
-                    override fun onStartTrackingTouch(bar: SettingsSlider) = Unit
+        var intensity = (jpegOutputSettings().lutIntensity * 100f).roundToInt()
+        val intensityLabel = TextView(this).apply {
+            text = "强度 $intensity%"
+            textSize = 13f
+            setTextColor(getColor(R.color.text_primary))
+            setPadding(dp(4), dp(12), dp(4), 0)
+        }
+        column.addView(intensityLabel)
+        column.addView(SettingsSlider(this).apply {
+            max = 100
+            progress = intensity
+            setOnSettingsSliderChangeListener(object : SettingsSlider.OnSettingsSliderChangeListener {
+                override fun onProgressChanged(bar: SettingsSlider, progress: Int, fromUser: Boolean) {
+                    intensity = progress
+                    intensityLabel.text = "强度 $intensity%"
+                    if (fromUser) controller.previewAgxLive(
+                        jpegOutputSettings().copy(lutIntensity = intensity / 100f).resolvedForPlatform()
+                    )
+                }
 
-                    override fun onStopTrackingTouch(bar: SettingsSlider) {
-                        commitLutIntensity(intensity)
-                    }
-                })
-            }, LinearLayout.LayoutParams(-1, dp(40)))
+                override fun onStartTrackingTouch(bar: SettingsSlider) = Unit
+
+                override fun onStopTrackingTouch(bar: SettingsSlider) {
+                    commitLutIntensity(intensity)
+                }
+            })
+        }, LinearLayout.LayoutParams(-1, dp(40)))
+
+        val look = jpegOutputSettings().photoLut
+        if (look != null) {
+            column.addView(lutAction("调整当前 LUT（系统滑杆）…") {
+                dialog.dismiss()
+                showPhotoLutAdjustments(photoLuts.selected, look)
+            })
         }
         column.addView(lutAction("回到上一级") { dialog.dismiss(); showLutDrawer() })
         column.addView(lutAction("管理 LUT（归类 / 改名）") { dialog.dismiss(); showLutManage(series) })
@@ -138,6 +159,13 @@ internal fun MainActivity.showLutSeries(series: String?) {
             })
         }
     }
+}
+
+/** Row background for the selected / unselected list entries. */
+private fun MainActivity.lutRowBackground(selected: Boolean): GradientDrawable = GradientDrawable().apply {
+    cornerRadius = dp(10).toFloat()
+    setColor(getColor(if (selected) R.color.accent_soft else R.color.surface_container))
+    setStroke(dp(1), getColor(if (selected) R.color.accent else R.color.outline))
 }
 
 /** Picks and applies one LUT through the render entry the settings page already uses. */
@@ -425,22 +453,47 @@ private fun MainActivity.lutPanel(title: String, build: (LinearLayout, Dialog) -
     val column = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
     }
-    val scroller = ScrollView(this).apply {
-        isFillViewport = false
+    val panel = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
         setBackgroundResource(R.drawable.quick_panel)
         setPadding(dp(14), dp(8), dp(14), dp(8))
+    }
+    val scroller = ScrollView(this).apply {
+        isFillViewport = false
         addView(column)
     }
-    column.addView(TextView(this).apply {
+    val header = LinearLayout(this)
+    header.orientation = LinearLayout.HORIZONTAL
+    header.gravity = Gravity.CENTER_VERTICAL
+    header.addView(TextView(this).apply {
         text = title
         textSize = 18f
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         setTextColor(getColor(R.color.text_primary))
-        setPadding(dp(4), dp(4), dp(4), dp(10))
-    })
+        setPadding(dp(4), dp(4), dp(4), dp(8))
+    }, LinearLayout.LayoutParams(0, -2, 1f))
+    header.addView(TextView(this).apply {
+        text = "关闭"
+        textSize = 14f
+        gravity = Gravity.CENTER
+        minimumHeight = dp(44)
+        minWidth = dp(64)
+        isFocusable = true
+        setTextColor(getColor(R.color.accent))
+        background = RippleDrawable(
+            ColorStateList.valueOf(getColor(R.color.accent_soft)),
+            GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(getColor(R.color.surface_container))
+            },
+            null,
+        )
+        setOnClickListener { dialog.dismiss() }
+    }, LinearLayout.LayoutParams(-2, dp(44)))
+    panel.addView(header)
+    panel.addView(scroller, LinearLayout.LayoutParams(-1, 0, 1f))
     build(column, dialog)
-    column.addView(lutAction("关闭") { dialog.dismiss() })
-    root.addView(scroller, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+    root.addView(panel, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
     dialog.setContentView(root)
     root.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
         override fun onPreDraw(): Boolean {
@@ -449,9 +502,9 @@ private fun MainActivity.lutPanel(title: String, build: (LinearLayout, Dialog) -
             val availableHeight = if (quarterTurn) root.width else root.height
             val width = minOf(dp(400), availableWidth - dp(24)).coerceAtLeast(1)
             val height = minOf(dp(600), availableHeight - dp(24)).coerceAtLeast(1)
-            scroller.rotation = controlRotationDegrees
-            if (scroller.layoutParams.width != width || scroller.layoutParams.height != height) {
-                scroller.layoutParams = FrameLayout.LayoutParams(width, height, Gravity.CENTER)
+            panel.rotation = controlRotationDegrees
+            if (panel.layoutParams.width != width || panel.layoutParams.height != height) {
+                panel.layoutParams = FrameLayout.LayoutParams(width, height, Gravity.CENTER)
                 return false
             }
             return true

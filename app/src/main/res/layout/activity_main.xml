@@ -174,46 +174,50 @@
         android:textStyle="bold"
         android:visibility="gone" />
 
-    <!-- Fork LOOK / LUT chips: viewfinder bottom-right, above the LK-R zoom chip.
-         LOOK opens the colour panel, LUT opens the series drawer; both hidden in video. -->
-    <com.matthew.rawlens.RotatingTextView
-        android:id="@+id/lookChip"
+    <!-- Fork LOOK / LUT chips: one row in the viewfinder bottom-right, seated left of
+         the LK-R zoom chip (which keeps end|bottom 248dp) so neither hides the other.
+         LOOK opens the colour panel, LUT opens the series drawer; hidden in video. -->
+    <LinearLayout
+        android:id="@+id/lookChipRow"
         android:layout_width="wrap_content"
         android:layout_height="40dp"
         android:layout_gravity="end|bottom"
-        android:layout_marginEnd="8dp"
-        android:layout_marginBottom="296dp"
-        android:background="@drawable/control_chip"
-        android:gravity="center"
-        android:minWidth="56dp"
-        android:paddingStart="12dp"
-        android:paddingEnd="12dp"
-        android:text="LOOK"
-        android:textColor="@color/text_primary"
-        android:textSize="12sp"
-        android:textStyle="bold"
-        android:visibility="gone" />
+        android:layout_marginEnd="76dp"
+        android:layout_marginBottom="248dp"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:orientation="horizontal"
+        android:visibility="gone">
 
-    <com.matthew.rawlens.RotatingTextView
-        android:id="@+id/lutChip"
-        android:layout_width="wrap_content"
-        android:layout_height="40dp"
-        android:layout_gravity="end|bottom"
-        android:layout_marginEnd="8dp"
-        android:layout_marginBottom="344dp"
-        android:background="@drawable/control_chip"
-        android:gravity="center"
-        android:minWidth="56dp"
-        android:paddingStart="12dp"
-        android:paddingEnd="12dp"
-        android:text="LUT"
-        android:textColor="@color/text_primary"
-        android:textSize="12sp"
-        android:textStyle="bold"
-        android:visibility="gone" />
+        <com.matthew.rawlens.RotatingTextView
+            android:id="@+id/lutChip"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/control_chip"
+            android:gravity="center"
+            android:minWidth="56dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:text="LUT"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp"
+            android:textStyle="bold" />
 
-
-
+        <com.matthew.rawlens.RotatingTextView
+            android:id="@+id/lookChip"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:background="@drawable/control_chip"
+            android:gravity="center"
+            android:minWidth="56dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:text="LOOK"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+    </LinearLayout>
 
     <!-- Top bar: opaque black island, edge-to-edge with rounded bottom corners
          mirroring the bottom panel. Single controls row in photo mode; the
