@@ -85,8 +85,12 @@ internal class EncodedVideoLutLibrary(context: Context) {
     }
 
     companion object {
-        /** Room for several batched series; only the selected LUT is ever resident. */
-        const val MAX_LUTS = 512
+        /**
+         * Room for a large library split into many series. Only the selected cube is ever
+         * resident, so the cap is a picker/list bound, not a memory bound; the per-file
+         * import limit (32 MiB) still applies.
+         */
+        const val MAX_LUTS = 4096
         const val PICK_REQUEST = 0x4c55
         const val OFF = "off"
         const val TECHNICAL = "technical709"
