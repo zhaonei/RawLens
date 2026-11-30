@@ -374,10 +374,40 @@ internal fun MainActivity.showLookPanel() {
         topMargin = dp(4)
     })
     column.addView(padValue)
+    val tintPref = lensPreferences().getFloat(ManualWhiteBalance.KEY_TINT, 0f)
+    val tintLabel = TextView(this).apply {
+        text = "白平衡微调（绿—品红） ${(tintPref * 100f).roundToInt()}"
+        textSize = 13f
+        setTextColor(getColor(R.color.text_primary))
+        setPadding(dp(4), dp(10), dp(4), 0)
+    }
+    column.addView(tintLabel)
+    column.addView(SettingsSlider(this).apply {
+        max = 200
+        progress = (tintPref * 100f).roundToInt() + 100
+        setOnSettingsSliderChangeListener(object : SettingsSlider.OnSettingsSliderChangeListener {
+            override fun onProgressChanged(bar: SettingsSlider, progress: Int, fromUser: Boolean) {
+                tintLabel.text = "白平衡微调（绿—品红） ${progress - 100}"
+                if (fromUser) controller.setManualWbTint((progress - 100) / 100f)
+            }
+
+            override fun onStartTrackingTouch(bar: SettingsSlider) = Unit
+
+            override fun onStopTrackingTouch(bar: SettingsSlider) {
+                lensPreferences().edit()
+                    .putFloat(ManualWhiteBalance.KEY_TINT, ((bar.progress - 100) / 100f).coerceIn(-1f, 1f))
+                    .apply()
+                updateLookChips()
+            }
+        })
+    }, LinearLayout.LayoutParams(-1, dp(40)))
     column.addView(actionButton("重置白平衡偏移") {
         pad.redCyan = 0f
         pad.blueYellow = 0f
         padValue.text = wbShiftLabel(0f, 0f)
+        tintLabel.text = "白平衡微调（绿—品红） 0"
+        controller.setManualWbTint(0f)
+        lensPreferences().edit().putFloat(ManualWhiteBalance.KEY_TINT, 0f).apply()
         if (!commit(current.copy(wbShiftRedCyan = 0f, wbShiftBlueYellow = 0f))) {
             pad.redCyan = current.wbShiftRedCyan
             pad.blueYellow = current.wbShiftBlueYellow

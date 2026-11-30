@@ -67,6 +67,7 @@ internal object ForkLocalization {
         "Colour FX Blue" to "色彩FX蓝", "Import .cube" to "导入 .cube",
         "White balance shift" to "白平衡偏移", "Red / Cyan" to "红 / 青",
         "Blue / Yellow" to "蓝 / 黄", "Reset white balance shift" to "重置白平衡偏移",
+        "White balance trim" to "白平衡微调", "Green / Magenta" to "绿 / 品红",
         "Adjust" to "调整", "Look" to "风格",
     )
 
