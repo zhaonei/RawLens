@@ -99,8 +99,27 @@ data class JpegOutputSettings(
     val portrait: PortraitSettings = PortraitSettings(),
     /** Sigmoid / ACES 2.0 / Basic look controls (neutral defaults). */
     val toneLook: ToneLookSettings = ToneLookSettings(),
-    val photoLut: PhotoLutLook? = null
+    val photoLut: PhotoLutLook? = null,
+    /** Colour Chrome Effect (warm, includes green) in stops, 0..3; 0 = off. */
+    val fujiColourChrome: Float = 0f,
+    /** Colour FX Blue (cyan / blue) in stops, 0..3; 0 = off. */
+    val fujiColourFxBlue: Float = 0f,
+    /** Selected LUT strength, 0..1. */
+    val lutIntensity: Float = 1f,
+    /** White-balance shift toward red (+) or cyan (-), -1..1. */
+    val wbShiftRedCyan: Float = 0f,
+    /** White-balance shift toward blue (+) or yellow (-), -1..1. */
+    val wbShiftBlueYellow: Float = 0f,
+    /** The LUT takes scene-linear values before the tone mapper instead of display sRGB. */
+    val photoLutLinear: Boolean = false
 ) {
+    /** Display-side grade carried next to the LUT into every renderer. */
+    val lookGrade: LookGrade
+        get() = LookGrade(
+            fujiColourChrome, fujiColourFxBlue, lutIntensity,
+            wbShiftRedCyan, wbShiftBlueYellow, photoLutLinear,
+        )
+
     /**
      * Expand the existing AgX shadow range to restore middle grey after protection.
      * Solve the normalized AgX grey anchor after the shared camera shadow lift.
@@ -146,6 +165,11 @@ data class JpegOutputSettings(
             highlightShoulder = bounded(highlightShoulder, 0f, 1f, 1f),
             shadowLift = bounded(shadowLift, 0f, 1f, CameraToneBalance.DEFAULT_SHADOW_LIFT),
             highlightRecovery = bounded(highlightRecovery, 0f, 1f, 0f),
+            fujiColourChrome = bounded(fujiColourChrome, 0f, LookGradeShader.MAX_STOPS, 0f),
+            fujiColourFxBlue = bounded(fujiColourFxBlue, 0f, LookGradeShader.MAX_STOPS, 0f),
+            lutIntensity = bounded(lutIntensity, 0f, 1f, 1f),
+            wbShiftRedCyan = bounded(wbShiftRedCyan, -1f, 1f, 0f),
+            wbShiftBlueYellow = bounded(wbShiftBlueYellow, -1f, 1f, 0f),
             toneLook = toneLook.bounded(),
             centerWeight = bounded(centerWeight, 0f, 3f, 0f),
             gainmapQuality = gainmapQuality.coerceIn(1, 100),

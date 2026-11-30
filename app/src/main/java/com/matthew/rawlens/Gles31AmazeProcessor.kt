@@ -1285,6 +1285,7 @@ class Gles31AmazeProcessor(
                 finalProgram.integer("u_basic", settings.toneMapper.shaderMode)
                 finalProgram.toneLook = ToneLook.values(settings)
                 programs.bindPhotoLut(finalProgram.id, settings.photoLut)
+                programs.bindLookGrade(finalProgram.id, settings.lookGrade)
                 finalProgram.float("u_agx_purity_boost", settings.agxPurityBoost)
                 finalProgram.integer("u_agx_punchy", if (settings.agxLook == AgxLook.PUNCHY) 1 else 0)
                 finalProgram.float("u_agx_contrast", settings.agxContrast)
@@ -1436,14 +1437,16 @@ class Gles31AmazeProcessor(
     internal class ProgramCache(private val context: Context, private val slicedDispatch: Boolean = false) : Closeable {
         private val aces2 = Aces2Gl()
         private val photoLut = PhotoLutGl()
+        private val lookGrade = LookGradeGl()
         fun bindPhotoLut(id: Int, lut: PhotoLutLook?) = photoLut.bind(id, lut)
+        fun bindLookGrade(id: Int, grade: LookGrade) = lookGrade.bind(id, grade)
         fun bindAces2(id: Int, mode: Int, look: FloatArray) = aces2.bind(id, mode, look)
         private val programs = LinkedHashMap<String, Int>()
         private val common by lazy { read("shaders/utils/import_amaze.glsl") }
         private val lumaCommon by lazy { read("shaders/amaze/luma.glsl") }
         private val cleanupCommon by lazy { read("shaders/amaze/cleanup.glsl") }
         private val agxOutputCommon by lazy {
-            val source = read("shaders/display/agx_srgb8.glsl").replace("// PHOTO_CUBE", PhotoLutGl.glsl)
+            val source = read("shaders/display/agx_srgb8.glsl").replace("// PHOTO_CUBE", PhotoLutGl.glsl + "\n" + LookGradeShader.GLSL)
             source.substring(
                 source.indexOf("uniform highp int u_basic;").also { check(it >= 0) },
                 source.indexOf("void main()").also { check(it >= 0) }

@@ -25,6 +25,15 @@ internal class PhotoLutSelection(context: Context) {
 
     val selected: String get() = prefs.getString("selected", EncodedVideoLutLibrary.OFF) ?: EncodedVideoLutLibrary.OFF
 
+    /** Strength of the selected LUT in the finished picture; 1 keeps the LUT as authored. */
+    var intensity: Float
+        get() = prefs.getFloat(LookGradeShader.KEY_LUT_INTENSITY, 1f)
+            .takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 1f
+        set(value) {
+            require(value.isFinite())
+            prefs.edit().putFloat(LookGradeShader.KEY_LUT_INTENSITY, value.coerceIn(0f, 1f)).apply()
+        }
+
     fun current(): PhotoLutLook? {
         val id = selected
         if (id != loadedId) {
@@ -69,9 +78,8 @@ internal class PhotoLutSelection(context: Context) {
 
 internal fun MainActivity.showPhotoLutSettings() {
     val library = photoLuts.library
-    val files = library.entries()
-    val ids = listOf(EncodedVideoLutLibrary.OFF) + files.map { it.name }
-    val labels = listOf("Off") + files.map { library.title(it.name) }
+    val ids = listOf(EncodedVideoLutLibrary.OFF) + photoLutSeries.allIds(library)
+    val labels = listOf("Off") + ids.drop(1).map { library.title(it) }
     val builder = RawLensDialogBuilder(this).setTitle("Photo LUT")
         .setSingleChoiceItems(labels.toTypedArray(), ids.indexOf(photoLuts.selected)) { dialog, which ->
             dialog.dismiss()
@@ -92,7 +100,7 @@ internal fun MainActivity.showPhotoLutSettings() {
     builder.show()
 }
 
-private fun MainActivity.showPhotoLutAdjustments(id: String, look: PhotoLutLook) {
+internal fun MainActivity.showPhotoLutAdjustments(id: String, look: PhotoLutLook) {
     val inset = RawLensUi.dp(this, 16)
     val fields = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL

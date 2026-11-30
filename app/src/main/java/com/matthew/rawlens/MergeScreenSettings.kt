@@ -16,7 +16,11 @@ internal object MergeScreenSettings {
     fun outputFormat(value: String?): CaptureFormat =
         CaptureFormat.entries.firstOrNull { it.name == value } ?: CaptureFormat.JPEG
 
-    fun jpeg(prefs: SharedPreferences, photoLut: PhotoLutLook? = null): JpegOutputSettings = JpegOutputSettings(
+    fun jpeg(
+        prefs: SharedPreferences,
+        photoLut: PhotoLutLook? = null,
+        lutIntensity: Float = 1f,
+    ): JpegOutputSettings = JpegOutputSettings(
         photoLut = photoLut,
         activeDLighting = ActiveDLighting.fromName(prefs.getString(ActiveDLighting.PREFERENCE_KEY, null)),
         ultraHdr = prefs.getBoolean(MainActivity.KEY_JPEG_ULTRA_HDR, false),
@@ -52,7 +56,13 @@ internal object MergeScreenSettings {
         highlightRecovery = prefs.getFloat(CameraToneBalance.KEY_HIGHLIGHT_RECOVERY, 0f),
         highlightShoulder = prefs.getFloat(MainActivity.KEY_JPEG_HIGHLIGHT_SHOULDER, 1f),
         hlReconstruction = prefs.getBoolean(MainActivity.KEY_JPEG_HL_RECONSTRUCTION, true),
-        toneLook = ToneLookSettings.load(prefs)
+        toneLook = ToneLookSettings.load(prefs),
+        fujiColourChrome = prefs.getFloat(LookGradeShader.KEY_COLOUR_CHROME, 0f),
+        fujiColourFxBlue = prefs.getFloat(LookGradeShader.KEY_COLOUR_FX_BLUE, 0f),
+        lutIntensity = lutIntensity,
+        wbShiftRedCyan = prefs.getFloat(WhiteBalanceShift.KEY_RED_CYAN, 0f),
+        wbShiftBlueYellow = prefs.getFloat(WhiteBalanceShift.KEY_BLUE_YELLOW, 0f),
+        photoLutLinear = prefs.getBoolean(LookGradeShader.KEY_LUT_LINEAR, false)
     ).resolvedForPlatform()
 
     /** JPEG XL container options (darktable parity); same defaults as MainActivity. */

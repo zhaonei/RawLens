@@ -24,12 +24,13 @@ data class DevelopedJpeg(val bitmap: Bitmap, val settings: JpegOutputSettings, v
 /** Converts an unclamped scene-linear ACEScg texture into a color-tagged JPEG Bitmap. */
 class Gles31JpegOutputProcessor(context: Context) {
     private val shaderSource = context.applicationContext.assets.open(SHADER).bufferedReader().use {
-        it.readText().replace("// PHOTO_CUBE", PhotoLutGl.glsl).replace("// SIGMOID_FUNCTIONS", CameraToneBalance.glsl + "\n" + SigmoidDisplayTransform.glsl + "\n" + Aces2DisplayTransform.glsl)
+        it.readText().replace("// PHOTO_CUBE", PhotoLutGl.glsl + "\n" + LookGradeShader.GLSL).replace("// SIGMOID_FUNCTIONS", CameraToneBalance.glsl + "\n" + SigmoidDisplayTransform.glsl + "\n" + Aces2DisplayTransform.glsl)
     }
     // This processor is invoked inside Gles31AmazeProcessor.process(), on its persistent writer
     // EGL context. Compile once per context instead of once per saved JPEG.
     private val aces2 = Aces2Gl()
     private val photoLut = PhotoLutGl()
+    private val lookGrade = LookGradeGl()
     private var program = 0
     private var programThread: Thread? = null
     private var framebuffer = 0
@@ -108,6 +109,7 @@ class Gles31JpegOutputProcessor(context: Context) {
             val outputProgram = outputProgram()
             GLES31.glUseProgram(outputProgram)
             photoLut.bind(outputProgram, resolved.photoLut)
+            lookGrade.bind(outputProgram, resolved.lookGrade)
             GLES31.glBindImageTexture(
                 0, scene.textureId, 0, false, 0, GLES31.GL_READ_ONLY, GLES30.GL_RGBA16F
             )

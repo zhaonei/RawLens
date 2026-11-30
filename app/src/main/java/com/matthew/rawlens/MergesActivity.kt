@@ -976,7 +976,9 @@ class MergesActivity : Activity() {
         val inputs = BurstMergeRunner.Inputs(
             mfsr = tuningMfsr.copy(lkrZoom = lkrZoom, lkrFullRes = false),
             hdrPlus = tuningHdr,
-            jpeg = MergeScreenSettings.jpeg(exportPrefs, PhotoLutSelection(applicationContext).current()),
+            jpeg = PhotoLutSelection(applicationContext).let { lut ->
+                MergeScreenSettings.jpeg(exportPrefs, lut.current(), lut.intensity)
+            },
             denoise = MergeScreenSettings.denoise(prefs),
             jxl = MergeScreenSettings.jxl(exportPrefs),
             developedFormat = developedFormat,

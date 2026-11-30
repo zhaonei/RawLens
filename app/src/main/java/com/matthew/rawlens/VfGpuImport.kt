@@ -295,9 +295,12 @@ internal object VfGpuImport {
             "  float whiteBlend = max(whiteB.r, max(whiteB.g, whiteB.b));" +
             "  cam = mix(cam, u_cameraWhite, whiteBlend);" +
             "  cam *= exp2(u_exposureEv);" +
+            "  cam = wb_shift(cam);" +
+            "  cam = lut_linear_grade(cam);" +
             "  enc = vfToneLut(u_camToAces * cam);" +
             " }" +
-            " enc = photoCube(enc);" +
+            " vec3 preLut = enc; enc = (u_lut_linear != 0) ? fuji_grade(preLut)" +
+            " : look_grade(preLut, photoCube(preLut));" +
             " VFHP float d0 = ign(gl_FragCoord.xy, 0.0);" +
             " VFHP float d1 = ign(gl_FragCoord.xy, 1.0);" +
             " VFHP float d2 = ign(gl_FragCoord.xy, 2.0);" +
@@ -431,6 +434,7 @@ internal object VfGpuImport {
             "in highp vec2 tex; out vec4 fragColor; uniform highp sampler2D raw; uniform vec4 gains; uniform mat3 color;" +
             AGX_UNIFORMS + LENS_UNIFORMS_COMMON + TONEMAP_HELPERS +
             "\n#define VF_TEX texture\n" + VfToneLut.glsl + "\n" + PhotoLutGl.glsl + "\n" +
+            LookGradeShader.GLSL + "\n" +
             LENS_GAIN_ES3 +
             "void main() { vec4 b = texture(raw, tex); b *= vfLensGain(tex);" +
             TONEMAP_TAIL_TEMPLATE.replace("@OUT@", "fragColor")
@@ -441,7 +445,15 @@ internal object VfGpuImport {
             AGX_UNIFORMS +
             LENS_UNIFORMS_COMMON +
             TONEMAP_HELPERS + "\n#define VF_TEX texture2D\n" + VfToneLut.glsl + "\n" +
-            "vec3 photoCube(vec3 encoded) { return encoded; }\n" + LENS_GAIN_ES1 +
+            "vec3 photoCube(vec3 encoded) { return encoded; }\n" +
+            // ESSL 1.00 has no guaranteed highp fragment precision, so the grade is a
+            // pass-through here; the LUT is a pass-through on this legacy fallback too.
+            "uniform vec3 u_look_grade; uniform int u_lut_linear;\n" +
+            "vec3 look_grade(vec3 beforeLut, vec3 afterLut) { return afterLut; }\n" +
+            "vec3 fuji_grade(vec3 c) { return c; }\n" +
+            "vec3 lut_linear_grade(vec3 v) { return v; }\n" +
+            "vec3 wb_shift(vec3 linearColour) { return linearColour; }\n" +
+            LENS_GAIN_ES1 +
             "void main() { vec4 b = texture2D(raw, tex); b *= vfLensGain(tex);" +
             TONEMAP_TAIL_TEMPLATE.replace("@OUT@", "gl_FragColor")
     }
@@ -472,6 +484,7 @@ internal object VfGpuImport {
             AGX_UNIFORMS +
             "in highp vec2 tex; out vec4 fragColor;" +
             TONEMAP_HELPERS + "\n#define VF_TEX texture\n" + VfToneLut.glsl + "\n" + PhotoLutGl.glsl + "\n" +
+            LookGradeShader.GLSL + "\n" +
             LENS_GAIN_ES3 +
             // Runtime-specialized unpack: black/white for the exact RAW bit depth
             // (10/12/16-bit sensor modes all present as unpacked 16-bit codes) are

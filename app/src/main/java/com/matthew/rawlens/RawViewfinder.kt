@@ -141,6 +141,7 @@ class RawViewfinder @JvmOverloads constructor(context: Context, attrs: Attribute
         var displayP3: Boolean
         var jpeg: Boolean
         var photoLut: PhotoLutLook?
+        var grade: LookGrade
         var exposureEv: Float
         var basicTone: Int
         var agxPunchy: Float
@@ -207,6 +208,7 @@ class RawViewfinder @JvmOverloads constructor(context: Context, attrs: Attribute
         override var displayP3 = false
         override var jpeg = false
         override var photoLut: PhotoLutLook? = null
+        override var grade = LookGrade()
         override var exposureEv = 0f
         override var basicTone = 0
         override var agxPunchy = 0f
@@ -264,6 +266,7 @@ class RawViewfinder @JvmOverloads constructor(context: Context, attrs: Attribute
         override var displayP3 = false
         override var jpeg = false
         override var photoLut: PhotoLutLook? = null
+        override var grade = LookGrade()
         override var exposureEv = 0f
         override var basicTone = 0
         override var agxPunchy = 0f
@@ -547,7 +550,9 @@ class RawViewfinder @JvmOverloads constructor(context: Context, attrs: Attribute
     /** Baked JPEG-preview tone pipeline (one LUT fetch per pixel for every tone mapper). */
     private val toneLutGl = VfToneLutGl(context.cacheDir)
     private val photoLutGl = PhotoLutGl()
+    private val lookGradeGl = LookGradeGl()
     @Volatile private var previewPhotoLut: PhotoLutLook? = null
+    @Volatile private var previewGrade = LookGrade()
     private var gpuBasicToneLoc = -1
     private var gpuAgxPunchyLoc = -1
     private var gpuAgxContrastLoc = -1
@@ -929,6 +934,7 @@ class RawViewfinder @JvmOverloads constructor(context: Context, attrs: Attribute
         highlightShoulder = resolved.highlightShoulder
         toneLook = ToneLook.values(resolved)
         previewPhotoLut = resolved.photoLut
+        previewGrade = resolved.lookGrade
         toneLutGl.request(resolved.copy(photoLut = null))
         shadowLift = resolved.shadowLift
         highlightRecovery = resolved.highlightRecovery
@@ -1630,6 +1636,7 @@ class RawViewfinder @JvmOverloads constructor(context: Context, attrs: Attribute
         // and RAW/JPEG switches never tear a frame in flight.
         out.jpeg = renderJpeg
         out.photoLut = previewPhotoLut
+        out.grade = previewGrade
         out.displayP3 = previewP3
         out.lensGreenRow = VfGpuImport.lensGreenRow(channels)
         out.exposureEv = previewExposureEv +
@@ -1731,6 +1738,7 @@ class RawViewfinder @JvmOverloads constructor(context: Context, attrs: Attribute
         glUniform1i(displayP3Loc, if (state.displayP3) 1 else 0)
         // JPEG preview needs the baked LUT; until the first bake lands, show the RAW preview.
         if (glEs3) photoLutGl.bind(program, state.photoLut)
+        lookGradeGl.bind(program, state.grade)
         glUniform1i(jpegLoc, if (state.jpeg && toneLutGl.bind(program, TONE_LUT_UNIT, glEs3)) 1 else 0)
         glUniform1f(exposureEvLoc, state.exposureEv)
         glUniform1i(basicToneLoc, state.basicTone)
@@ -2193,6 +2201,7 @@ class RawViewfinder @JvmOverloads constructor(context: Context, attrs: Attribute
                     glUniform3fv(gpuCameraWhiteLoc, 1, frame.camWhite, 0)
                     glUniform1i(gpuDisplayP3Loc, if (frame.displayP3) 1 else 0)
                     photoLutGl.bind(gpuProgram, frame.photoLut)
+                    lookGradeGl.bind(gpuProgram, frame.grade)
                     glUniform1i(gpuJpegLoc, if (frame.jpeg && toneLutGl.bind(gpuProgram, TONE_LUT_UNIT, glEs3)) 1 else 0)
                     glUniform1i(gpuBasicToneLoc, frame.basicTone)
                     aces2.bind(gpuProgram, frame.basicTone, frame.toneLook)

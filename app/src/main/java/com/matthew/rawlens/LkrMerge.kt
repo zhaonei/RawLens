@@ -196,6 +196,23 @@ internal object LkrMerge {
     }
 
     /** All frames at [bits]; if a sample does not fit (or memory is short) once more at 16; else null. */
+    /**
+     * Largest sample in [rgb], visited every [stride] samples: at 12.5 MP a stride of 7 reads
+     * ~1.6 M values (a few ms) and only runs when the native build reported no headroom.
+     */
+    private fun peakSample(rgb: java.nio.ByteBuffer, stride: Int): Float {
+        val floats = rgb.asFloatBuffer()
+        var peak = 0f
+        var index = 0
+        val count = floats.limit()
+        while (index < count) {
+            val value = floats.get(index)
+            if (value > peak) peak = value
+            index += stride
+        }
+        return peak
+    }
+
     private fun stageFrames(sources: List<java.nio.ByteBuffer>, w: Int, h: Int, stridePx: Int, bits: Int): Staged? {
         for (attempt in if (bits < 16) listOf(bits, 16) else listOf(16)) {
             val out = ArrayList<java.nio.ByteBuffer>(sources.size)
@@ -223,7 +240,10 @@ internal object LkrMerge {
     ): MfsrMerge.MfsrResult? {
         // Zoom: centre crop solved at x2; the native side area-resamples the
         // solve to the sensor size (1.5x), 2x already lands on it.
-        val zoomed = requested.zoom == LkrZoom.X1_5 || requested.zoom == LkrZoom.X2
+        // Any centre-crop factor above 1x is solved at x2 and area-downsampled back to the
+        // sensor size. Written against factor instead of listing the enum so a new step
+        // (1.2x) takes the identical path without touching this branch.
+        val zoomed = requested.zoom.factor > 1f
         val settings = when {
             zoomed -> requested.copy(scale = 2, crop = requested.zoom.crop(w, h))
             requested.zoom == LkrZoom.FULL_2X || requested.fullRes -> requested.copy(scale = 2, crop = null)
@@ -277,7 +297,14 @@ internal object LkrMerge {
         rgb.order(ByteOrder.nativeOrder())
         val ow = stats[LkrBridge.STAT_OUT_W].toInt()
         // > 1: HDR bracket merge, or highlight reconstruction rebuilt clipped channels above the clip.
-        val hdrWhite = stats[LkrBridge.STAT_HDR_WHITE].takeIf { it.isFinite() && it > 1f } ?: 1f
+        // Native stat first. If it reports no headroom, fall back to the merged buffer's own
+        // peak, so a burst whose values exceed the reference clip is still written with
+        // headroom (samples are divided by it and BaselineExposure = log2(white) is emitted,
+        // which is what lets a linear DNG keep its highlights). Capped at 4x: the bracket is
+        // -2 EV, and a larger divisor would spend 16-bit precision on a handful of speculars.
+        val hdrWhite = stats[LkrBridge.STAT_HDR_WHITE].takeIf { it.isFinite() && it > 1f }
+            ?: peakSample(rgb, stride = 7).takeIf { it > 1.02f }?.coerceAtMost(4f)
+            ?: 1f
         val oh = stats[LkrBridge.STAT_OUT_H].toInt()
         // Lens shading on the merged RGB, as MFSR does (sensor-resolution maps); blown highlights stay white
         // through the gains (the merge made them neutral; see MfsrMerge.shadePixel).

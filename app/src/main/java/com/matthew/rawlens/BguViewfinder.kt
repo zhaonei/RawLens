@@ -58,6 +58,7 @@ class BguViewfinder @JvmOverloads constructor(
     @Volatile private var previewFocusX: Float? = null
     @Volatile private var previewFocusY: Float? = null
     @Volatile private var photoLut: PhotoLutLook? = null
+    @Volatile private var lookGrade = LookGrade()
     @Volatile private var agx = floatArrayOf(1f, 1f, 1f, 0f, 10f, 6.5f, 0f, 1f, 0f, 0f, CameraToneBalance.DEFAULT_SHADOW_LIFT, 0f)
     @Volatile private var frameIntervalNs = 1_000_000_000L / 30
     override var onStarvation: (() -> Unit)? = null
@@ -123,6 +124,7 @@ class BguViewfinder @JvmOverloads constructor(
     override fun setAgx(settings: JpegOutputSettings) {
         val r = settings.resolvedForPlatform()
         photoLut = r.photoLut
+        lookGrade = r.lookGrade
         agx = floatArrayOf(
             r.agxContrast, r.agxSaturation, r.agxPurityBoost, r.agxHuePreservation,
             r.effectiveAgxShadowEv, r.agxHighlightEv, r.agxGamutCompression, r.highlightShoulder, if (r.agxLook == AgxLook.PUNCHY) 1f else 0f,
@@ -1668,7 +1670,7 @@ class BguViewfinder @JvmOverloads constructor(
         val ok = try {
             val drew = slice.draw(
                 eglImage, cpuBuf, job.geo,
-                job.rotation, job.mirrored, width, height, fit, photoLut
+                job.rotation, job.mirrored, width, height, fit, photoLut, lookGrade
             )
             val t1 = SystemClock.elapsedRealtimeNanos()
             val drawMs = (t1 - t0) / 1e6f

@@ -242,7 +242,7 @@ void main() {
         return;
     }
     highp vec4 sceneSample = imageLoad(img_scene, scenePixel);
-    highp vec3 sceneAcescg = sceneSample.rgb;
+    highp vec3 sceneAcescg = lut_linear_grade(wb_shift(sceneSample.rgb));
     ivec2 gainPixel = pixel;
     bool writeGain = EFFECTIVE_WRITE_GAINMAP != 0 && EFFECTIVE_GAINMAP_ONLY != 0;
     highp vec3 balancedAcescg = camera_tone_balance(sceneAcescg);
@@ -264,7 +264,7 @@ void main() {
 
     highp vec3 baseLinear = clamp(outputLinear, 0.0, 1.0);
     highp vec3 sdr = (EFFECTIVE_BASIC == 1) ? basicEncoded : srgb_oetf(baseLinear);
-    highp vec3 encoded = photoCube(sdr);
+    highp vec3 encoded = (u_lut_linear != 0) ? fuji_grade(sdr) : look_grade(sdr, photoCube(sdr));
     #ifdef RAWLENS_JXL
     if (EFFECTIVE_HDR_PQ != 0) {
         highp vec3 graded = (EFFECTIVE_BASIC == 1 || u_photoCubeEnabled)
