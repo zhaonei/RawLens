@@ -91,6 +91,35 @@ internal class JpegLookSettingsSection(
             return true
         }
         if (cameraOnly) {
+        kit.content.addView(kit.sectionTitle("Motion photo"))
+        var motion = MotionPhotoSettings.read(host.lensPreferences())
+        val motionSwitch = SettingsSwitch(activity).apply {
+            text = "Motion photo (still + 10-bit clip)"
+            isChecked = motion.enabled
+            setOnCheckedChangeListener { _, checked ->
+                motion = motion.copy(enabled = checked)
+                motion.save(host.lensPreferences().edit()).apply()
+            }
+        }
+        kit.content.addView(motionSwitch)
+        val durationButton = Button(activity).apply {
+            fun refresh() { text = "Motion clip: ${motion.seconds} s" }
+            refresh()
+            setOnClickListener {
+                val index = MotionPhotoSettings.DURATIONS.indexOf(motion.seconds)
+                motion = motion.copy(
+                    seconds = MotionPhotoSettings.DURATIONS[(index + 1) % MotionPhotoSettings.DURATIONS.size]
+                )
+                motion.save(host.lensPreferences().edit()).apply()
+                refresh()
+            }
+        }
+        kit.content.addView(durationButton)
+        kit.content.addView(kit.sectionDesc(
+            "Keeps a 10-bit HEVC clip from the viewfinder ring around the shutter and " +
+                "attaches it to the still (JPEG motion photo / paired HEIF). Capture uses " +
+                "the stills session; no video session is opened."
+        ))
         kit.content.addView(kit.sectionTitle("Black & white"))
         kit.content.addView(Button(activity).apply {
             fun refresh() { text = "B&W: ${currentJpegSettings.mono.mode.label}" }
