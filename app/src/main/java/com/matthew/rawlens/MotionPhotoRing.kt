@@ -81,7 +81,7 @@ class MotionPhotoRing(
                         setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
                         setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10)
                         setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT2020)
-                        setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SRGB)
+                        setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
                         setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_FULL)
                     }
                     val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_HEVC)
@@ -126,7 +126,7 @@ class MotionPhotoRing(
     fun writeClip(target: File) {
         val (format, snapshot) = synchronized(lock) {
             val trackFormat = format ?: error("Motion photo encoder produced no format")
-            format to packets.toList()
+            trackFormat to packets.toList()
         }
         if (snapshot.isEmpty()) error("Motion photo ring is empty")
         val muxer = MediaMuxer(target.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
