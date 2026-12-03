@@ -23,10 +23,23 @@ import java.util.ArrayDeque
  * Feed and drain happen on different threads; all packet state is guarded.
  */
 class MotionPhotoRing(
-    private val width: Int,
-    private val height: Int,
+    requestedWidth: Int,
+    requestedHeight: Int,
     private val windowUs: Long,
+    private val requestedFps: Int = 60,
 ) : AutoCloseable {
+    /** Size/rate actually configured after the encoder probe (may be lower). */
+    @Volatile
+    var width: Int = requestedWidth
+        private set
+
+    @Volatile
+    var height: Int = requestedHeight
+        private set
+
+    @Volatile
+    var fps: Int = requestedFps
+        private set
     private class Packet(val data: ByteArray, val presentationTimeUs: Long, val flags: Int)
 
     private val lock = Any()
@@ -41,23 +54,53 @@ class MotionPhotoRing(
     var inputSurface: Surface? = null
         private set
 
+    /**
+     * Starts the ring, probing down from the request until the device's HEVC encoder
+     * accepts the configuration: 2K60 -> 2K30 -> 1080p60 -> 1080p30. Hardware encoders
+     * commonly advertise Main10 only at 4K30, so the fallback is the norm, not an error.
+     */
     fun start() {
         synchronized(lock) {
             if (codec != null || closed) return
-            val codecFormat = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_HEVC, width, height).apply {
-                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                setInteger(MediaFormat.KEY_BIT_RATE, bitrateFor(width, height))
-                setInteger(MediaFormat.KEY_FRAME_RATE, FRAME_RATE)
-                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-                setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10)
-                setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT2020)
-                setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_HLG)
-                setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_FULL)
+            val attempts = buildList {
+                add(width to height to fps)
+                if (fps == 60) add(width to height to 30)
+                if (width > 1920) add(1920 to (height * 1920 / width) to fps)
+                if (width > 1920 && fps == 60) add(1920 to (height * 1920 / width) to 30)
+            }.distinct()
+            var started: MediaCodec? = null
+            var startedSurface: Surface? = null
+            for ((size, rate) in attempts) {
+                val candidate = runCatching {
+                    val format = MediaFormat.createVideoFormat(
+                        MediaFormat.MIMETYPE_VIDEO_HEVC, size.first, size.second
+                    ).apply {
+                        setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                        setInteger(MediaFormat.KEY_BIT_RATE, bitrateFor(size.first, size.second, rate))
+                        setInteger(MediaFormat.KEY_FRAME_RATE, rate)
+                        setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+                        setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10)
+                        setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT2020)
+                        setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SRGB)
+                        setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_FULL)
+                    }
+                    val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_HEVC)
+                    encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                    val surface = encoder.createInputSurface()
+                    encoder.start()
+                    width = size.first
+                    height = size.second
+                    fps = rate
+                    encoder to surface
+                }.getOrNull()
+                if (candidate != null) {
+                    started = candidate.first
+                    startedSurface = candidate.second
+                    break
+                }
             }
-            val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_HEVC)
-            encoder.configure(codecFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            inputSurface = encoder.createInputSurface()
-            encoder.start()
+            val encoder = started ?: return
+            inputSurface = startedSurface
             codec = encoder
             Thread({ drain(encoder) }, "MotionPhotoDrain").apply { isDaemon = true }.start()
         }
@@ -161,9 +204,8 @@ class MotionPhotoRing(
     }
 
     companion object {
-        private const val FRAME_RATE = 30
 
-        fun bitrateFor(width: Int, height: Int): Int =
-            (width.toLong() * height * FRAME_RATE * 0.12).toInt().coerceIn(8_000_000, 120_000_000)
+        fun bitrateFor(width: Int, height: Int, fps: Int = 60): Int =
+            (width.toLong() * height * fps * 0.12).toInt().coerceIn(8_000_000, 160_000_000)
     }
 }
