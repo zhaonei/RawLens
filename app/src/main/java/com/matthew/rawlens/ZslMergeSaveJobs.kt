@@ -246,7 +246,10 @@ internal class HdrPlusZslSaveJob(private val context: Context, private val host:
             // merged develop meters through the LDR adaptive path on the merged CFA
             // itself (same highlight guards as single-frame). The DNG above stays
             // linear and dark; only this developed still lifts.
-            if (developedFormat == DevelopedFormat.JXL) {
+            if (developedFormat != DevelopedFormat.JPEG) {
+                val look = if (developedFormat == DevelopedFormat.HEIF) {
+                    outputSettings.copy(displayP3 = true)
+                } else outputSettings
                 val developed = developMergedOrMonoJxl(mono, merged, refMetadata,
                     RawDevelopmentSettings(
                         denoise = denoise,
@@ -257,12 +260,19 @@ internal class HdrPlusZslSaveJob(private val context: Context, private val host:
                         adaptiveExposureTuning = AdaptiveExposureTuning.fromOutputSettings(
                             outputSettings, saveSettings.focusView
                         )
-                    ), look = outputSettings, jxl = jxlSettings)
+                    ), look = look, jxl = jxlSettings)
                 host.publishDevelopedJxlScope(developed)
-                JxlSaver(context).save(developed, refMetadata, refResult,
-                    captureTimeMillis = captureTimeMillis,
-                    typeSuffix = CaptureFileNames.TYPE_HDRPLUS, gps = captureGps)
-                host.reportSaveState(if (referenceDng != null) "HDR+ MERGED+DNG • JXL" else "HDR+ MERGED • JXL")
+                if (developedFormat == DevelopedFormat.HEIF) {
+                    HeifSaver(context).save(developed, refMetadata, refResult,
+                        captureTimeMillis = captureTimeMillis,
+                        typeSuffix = CaptureFileNames.TYPE_HDRPLUS, gps = captureGps,
+                        quality = outputSettings.jpegQuality)
+                } else {
+                    JxlSaver(context).save(developed, refMetadata, refResult,
+                        captureTimeMillis = captureTimeMillis,
+                        typeSuffix = CaptureFileNames.TYPE_HDRPLUS, gps = captureGps)
+                }
+                host.reportSaveState(if (referenceDng != null) "HDR+ MERGED+DNG • ${developedFormat.token}" else "HDR+ MERGED • ${developedFormat.token}")
             } else {
                 val developed = developMergedOrMonoJpeg(mono, merged, refMetadata,
                     RawDevelopmentSettings(
@@ -433,15 +443,25 @@ internal class MfsrZslSaveJob(private val context: Context, private val host: Hd
                     )
                 )
                 val developer = host.developer()
-                if (developedFormat == DevelopedFormat.JXL) {
+                if (developedFormat != DevelopedFormat.JPEG) {
+                    val look = if (developedFormat == DevelopedFormat.HEIF) {
+                        outputSettings.copy(displayP3 = true)
+                    } else outputSettings
                     val developed = developer.developMfsrJxl(merged.rgb, merged.width, merged.height,
                         merged.refMetadata, development,
-                        look = outputSettings, jxl = jxlSettings, hdrWhite = merged.hdrWhite)
+                        look = look, jxl = jxlSettings, hdrWhite = merged.hdrWhite)
                     host.publishDevelopedJxlScope(developed)
-                    JxlSaver(context).save(developed, merged.refMetadata, merged.refResult,
-                        captureTimeMillis = captureTimeMillis,
-                        typeSuffix = settings.mergeFileSuffix(), gps = captureGps)
-                    host.reportSaveState(if (referenceDng != null) "${settings.label} MERGED+DNG • JXL" else "${settings.label} MERGED • JXL")
+                    if (developedFormat == DevelopedFormat.HEIF) {
+                        HeifSaver(context).save(developed, merged.refMetadata, merged.refResult,
+                            captureTimeMillis = captureTimeMillis,
+                            typeSuffix = settings.mergeFileSuffix(), gps = captureGps,
+                            quality = outputSettings.jpegQuality)
+                    } else {
+                        JxlSaver(context).save(developed, merged.refMetadata, merged.refResult,
+                            captureTimeMillis = captureTimeMillis,
+                            typeSuffix = settings.mergeFileSuffix(), gps = captureGps)
+                    }
+                    host.reportSaveState(if (referenceDng != null) "${settings.label} MERGED+DNG • ${developedFormat.token}" else "${settings.label} MERGED • ${developedFormat.token}")
                 } else {
                     val developed = developer.developMfsrJpeg(merged.rgb, merged.width, merged.height,
                         merged.refMetadata, development, outputSettings, hdrWhite = merged.hdrWhite)

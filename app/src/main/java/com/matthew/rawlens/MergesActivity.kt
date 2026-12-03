@@ -58,6 +58,7 @@ class MergesActivity : Activity() {
     private lateinit var outBoth: Button
     private lateinit var developedJpeg: Button
     private lateinit var developedJxl: Button
+    private lateinit var developedHeif: Button
     private lateinit var runButton: Button
     private lateinit var processAllButton: Button
 
@@ -214,6 +215,10 @@ class MergesActivity : Activity() {
         }
         developedJxl = optionButton("JXL").also { button ->
             button.setOnClickListener { setDevelopedFormat(DevelopedFormat.JXL) }
+            developedRow.addView(button, rowParams())
+        }
+        developedHeif = optionButton("HEIF").also { button ->
+            button.setOnClickListener { setDevelopedFormat(DevelopedFormat.HEIF) }
             developedRow.addView(button, rowParams())
         }
         controls.addView(desc("Developed format").apply { setPadding(0, dp(12), 0, dp(4)) })
@@ -849,6 +854,7 @@ class MergesActivity : Activity() {
     }
 
     private fun setDevelopedFormat(next: DevelopedFormat) {
+        if (!next.isAvailable) return
         developedFormat = next
         saveTakeOptions()
         refreshOptions()
@@ -889,7 +895,8 @@ class MergesActivity : Activity() {
         outJpeg.text = developed
         outBoth.text = "$developed+DNG"
         developedJpeg.isEnabled = hasSelection && !busy && format != CaptureFormat.DNG_ONLY
-        developedJxl.isEnabled = developedJpeg.isEnabled
+        developedJxl.isEnabled = developedJpeg.isEnabled && NativeJxlEncoder.isAvailable()
+        developedHeif.isEnabled = developedJpeg.isEnabled && NativeHeifEncoder.isAvailable()
         stylePick(methodMfsr, method == BurstMergeRunner.Method.MFSR)
         stylePick(methodHdrPlus, method == BurstMergeRunner.Method.HDRPLUS)
         stylePick(methodLkr, method == BurstMergeRunner.Method.LKR)
@@ -904,6 +911,7 @@ class MergesActivity : Activity() {
         stylePick(outBoth, format == CaptureFormat.JPEG_DNG)
         stylePick(developedJpeg, developedFormat == DevelopedFormat.JPEG)
         stylePick(developedJxl, developedFormat == DevelopedFormat.JXL)
+        stylePick(developedHeif, developedFormat == DevelopedFormat.HEIF)
         exportSettingsButton.visibility = if (format.includesJpeg) View.VISIBLE else View.GONE
         exportRotationButton.text = "Orientation: ${exportRotation.label}"
     }

@@ -141,29 +141,45 @@ internal class RawFrameSaveJob(
                                 "frame=${input.frameMetadata.frameNumber} cfa=${input.frameMetadata.cfaPattern} " +
                                 "geometry=${input.frameMetadata.bufferGeometry}"
                         )
-                        if (input.developedFormat == DevelopedFormat.JXL) {
+                        if (input.developedFormat != DevelopedFormat.JPEG) {
+                            // HEIF is written as Display P3 by construction (nclx), so the
+                            // develop must be in P3 even when the JPEG preference is sRGB.
+                            val look = if (input.developedFormat == DevelopedFormat.HEIF) {
+                                input.outputSettings.copy(displayP3 = true)
+                            } else input.outputSettings
                             val developed = if (monoFrame != null) {
                                 developer.developMonoJxl(monoFrame, input.frameMetadata, devSettings,
-                                    input.outputSettings, input.jxl)
+                                    look, input.jxl)
                             } else {
                                 val rawPlane = (raw ?: RawImageView.of(image)).buffer
                                     ?: throw UnsupportedOperationException("RAW image must have one plane")
                                 developer.developJxl(
                                     rawPlane, input.frameMetadata,
                                     settings = devSettings,
-                                    look = input.outputSettings,
+                                    look = look,
                                     jxl = input.jxl
                                 )
                             }
                             host.releaseRawFrame()
                             host.publishDevelopedJxlScope(developed)
-                            jpegName = JxlSaver(context).save(
-                                developed, input.frameMetadata, result,
-                                captureTimeMillis = input.captureTimeMillis,
-                                typeSuffix = input.fileNameSuffix,
-                                gps = input.gps,
-                                subfolder = input.subfolder
-                            )
+                            jpegName = if (input.developedFormat == DevelopedFormat.HEIF) {
+                                HeifSaver(context).save(
+                                    developed, input.frameMetadata, result,
+                                    captureTimeMillis = input.captureTimeMillis,
+                                    typeSuffix = input.fileNameSuffix,
+                                    gps = input.gps,
+                                    subfolder = input.subfolder,
+                                    quality = input.outputSettings.jpegQuality
+                                )
+                            } else {
+                                JxlSaver(context).save(
+                                    developed, input.frameMetadata, result,
+                                    captureTimeMillis = input.captureTimeMillis,
+                                    typeSuffix = input.fileNameSuffix,
+                                    gps = input.gps,
+                                    subfolder = input.subfolder
+                                )
+                            }
                             Log.i(
                                 LOG_TAG,
                                 "Developed JXL saved name=$jpegName " +

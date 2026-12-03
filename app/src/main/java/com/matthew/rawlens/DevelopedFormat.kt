@@ -20,9 +20,19 @@ enum class DevelopedFormat(
     val extension: String
 ) {
     JPEG("JPEG", "JPG", "jpg"),
-    JXL("JXL", "JXL", "jxl");
+    JXL("JXL", "JXL", "jxl"),
+    /** 10-bit HEVC in HEIF: Display P3, sRGB transfer, EXIF included. */
+    HEIF("HEIF", "HEIF", "heic");
 
-    fun next(): DevelopedFormat = if (this == JPEG) JXL else JPEG
+    fun next(): DevelopedFormat = entries[(ordinal + 1) % entries.size]
+
+    /** False when this container's native encoder is not bundled (F-Droid builds). */
+    val isAvailable: Boolean
+        get() = when (this) {
+            JPEG -> true
+            JXL -> NativeJxlEncoder.isAvailable()
+            HEIF -> NativeHeifEncoder.isAvailable()
+        }
 
     /** Badge pairing with DNG, mirroring the CaptureFormat badge contract. */
     fun badgeLabel(includesDng: Boolean): String =

@@ -135,8 +135,8 @@ class DevelopQueueActivity : Activity() {
         settingsPage.addView(kit.settingsButton("Format: ${format.label}").apply {
             setOnClickListener {
                 kit.chooseEnum("Format", format, { it.label }) { next ->
-                    if (next == DevelopedFormat.JXL && !NativeJxlEncoder.isAvailable()) {
-                        toast("JXL encoding is unavailable in this build.")
+                    if (!next.isAvailable) {
+                        toast("${next.label} encoding is unavailable in this build.")
                         return@chooseEnum
                     }
                     saveExposure()
@@ -207,8 +207,9 @@ class DevelopQueueActivity : Activity() {
     private fun handlePrimaryAction() {
         if(onSettings) { showQueue();return }
         if(DevelopQueueService.running) { DevelopQueueService.pause();refreshQueue();return }
-        if (DevelopQueueLook.format(this) == DevelopedFormat.JXL && !NativeJxlEncoder.isAvailable()) {
-            toast("JXL encoding is unavailable in this build. Choose JPEG in Export settings.")
+        val queueFormat = DevelopQueueLook.format(this)
+        if (queueFormat != DevelopedFormat.JPEG && !queueFormat.isAvailable) {
+            toast("${queueFormat.label} encoding is unavailable in this build. Choose JPEG in Export settings.")
             return
         }
         val items=DevelopQueue.snapshot(this)
