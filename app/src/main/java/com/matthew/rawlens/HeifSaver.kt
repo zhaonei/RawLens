@@ -29,6 +29,7 @@ class HeifSaver(private val context: Context) {
         subfolder: String? = null,
         sourceCamera: Pair<String?, String?>? = null,
         quality: Int = 90,
+        onPublished: ((Uri) -> Unit)? = null,
     ): String = developed.use {
         val startedAt = SystemClock.elapsedRealtime()
         val displayName = CaptureFileNames.fileName(captureTimeMillis, typeSuffix, EXTENSION)
@@ -72,6 +73,7 @@ class HeifSaver(private val context: Context) {
             if (resolver.update(uri, values, null, null) != 1) {
                 throw IOException("Could not publish pending HEIF media entry")
             }
+            onPublished?.invoke(uri)
             Log.i(
                 LOG_TAG,
                 "HEIF save ${developed.width}x${developed.height} q=$quality " +
