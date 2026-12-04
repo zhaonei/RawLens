@@ -64,7 +64,8 @@ class HeifSaver(private val context: Context) {
             resolver.openFileDescriptor(uri, "rw")?.use { descriptor ->
                 NativeHeifEncoder.encode(
                     developed.halfRgba, developed.width, developed.height,
-                    quality.coerceIn(1, 100), boxes.exif, descriptor
+                    quality.coerceIn(1, 100), boxes.exif, descriptor,
+                    displayP3, metadata.exifOrientation
                 )
             } ?: throw IOException("Could not open HEIF output descriptor")
             val encodedAt = SystemClock.elapsedRealtime()
