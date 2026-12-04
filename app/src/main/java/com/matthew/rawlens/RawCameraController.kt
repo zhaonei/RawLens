@@ -1929,7 +1929,11 @@ class RawCameraController(
             outputs += rawOutput
             companionReader?.let { outputs += OutputConfiguration(it.surface) }
             photoReader?.takeIf { photoStream?.separateSession == false }?.let { outputs += OutputConfiguration(it.surface) }
-            motionReader?.takeIf { motionOutputArmed }?.let { outputs += OutputConfiguration(it.surface) }
+            motionReader?.takeIf { motionOutputArmed }?.let {
+                val motionOutput = OutputConfiguration(it.surface)
+                activePhysicalCameraId?.let(motionOutput::setPhysicalCameraId)
+                outputs += motionOutput
+            }
             val sessionConfig = SessionConfiguration(
                 SessionConfiguration.SESSION_REGULAR,
                 outputs,
@@ -6644,6 +6648,9 @@ class RawCameraController(
                 surface?.let { addTarget(it) }
                 if (includeRaw) addTarget(reader!!.surface)
                 if (companionTargeted) companionReader?.let { addTarget(it.surface) }
+                // A session output only receives frames when the repeating request
+                // targets it; without this the motion YUV stream stays empty.
+                if (motionOutputArmed) motionReader?.let { addTarget(it.surface) }
                 setTag(includeRaw)
                 applyCameraControls(this, deviceAeFpsRange = deviceAeRange)
                 if (shortPreviewDuringStill) {
