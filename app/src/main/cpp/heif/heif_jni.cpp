@@ -112,7 +112,7 @@ jstring errorString(JNIEnv* env, const char* prefix, heif_error error) {
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_matthew_rawlens_NativeHeifEncoder_nativeEncode(
     JNIEnv* env, jclass, jobject rgbaBuffer, jint width, jint height,
-    jint quality, jbyteArray exifArray, jint fd) {
+    jint quality, jbyteArray exifArray, jint fd, jboolean displayP3, jint orientation) {
     if (rgbaBuffer == nullptr || width <= 0 || height <= 0 || fd < 0) {
         return env->NewStringUTF("HEIF: invalid input");
     }
@@ -185,20 +185,38 @@ Java_com_matthew_rawlens_NativeHeifEncoder_nativeEncode(
         }
     }
 
+    // The still's develop space must match the container's nclx exactly: marking
+    // P3-encoded pixels as sRGB desaturates them in any viewer that honours the
+    // profile, and marking sRGB as P3 over-saturates. Follow the JPEG Display P3
+    // preference, which is the space the shader actually produced.
     nclx = heif_nclx_color_profile_alloc();
     if (nclx != nullptr) {
-        heif_nclx_color_profile_set_color_primaries(nclx, static_cast<uint16_t>(heif_color_primaries_SMPTE_EG_432_1));
+        if (displayP3) {
+            heif_nclx_color_profile_set_color_primaries(
+                nclx, static_cast<uint16_t>(heif_color_primaries_SMPTE_EG_432_1));
+            heif_nclx_color_profile_set_matrix_coefficients(
+                nclx, static_cast<uint16_t>(heif_matrix_coefficients_ITU_R_BT_2020_2_non_constant_luminance));
+        } else {
+            heif_nclx_color_profile_set_color_primaries(
+                nclx, static_cast<uint16_t>(heif_color_primaries_ITU_R_BT_709_5));
+            heif_nclx_color_profile_set_matrix_coefficients(
+                nclx, static_cast<uint16_t>(heif_matrix_coefficients_ITU_R_BT_709_5));
+        }
         heif_nclx_color_profile_set_transfer_characteristics(
             nclx, static_cast<uint16_t>(heif_transfer_characteristic_IEC_61966_2_1));
-        heif_nclx_color_profile_set_matrix_coefficients(
-            nclx, static_cast<uint16_t>(heif_matrix_coefficients_ITU_R_BT_2020_2_non_constant_luminance));
         nclx->full_range_flag = 0;
         heif_image_set_nclx_color_profile(image, nclx);
         heif_nclx_color_profile_free(nclx);
         nclx = nullptr;
     }
 
-    err = heif_context_encode_image(ctx, image, encoder, nullptr, &handle);
+    heif_encoding_options* options = heif_encoding_options_alloc();
+    if (options != nullptr) {
+        options->image_orientation = static_cast<heif_orientation>(
+            orientation >= 1 && orientation <= 8 ? orientation : heif_orientation_normal);
+    }
+    err = heif_context_encode_image(ctx, image, encoder, options, &handle);
+    if (options != nullptr) heif_encoding_options_free(options);
     if (err.code != heif_error_Ok) {
         jstring message = errorString(env, "HEIF: encode", err);
         heif_image_release(image);

@@ -142,11 +142,7 @@ internal class RawFrameSaveJob(
                                 "geometry=${input.frameMetadata.bufferGeometry}"
                         )
                         if (input.developedFormat != DevelopedFormat.JPEG) {
-                            // HEIF is written as Display P3 by construction (nclx), so the
-                            // develop must be in P3 even when the JPEG preference is sRGB.
-                            val look = if (input.developedFormat == DevelopedFormat.HEIF) {
-                                input.outputSettings.copy(displayP3 = true)
-                            } else input.outputSettings
+                            val look = input.outputSettings
                             val developed = if (monoFrame != null) {
                                 developer.developMonoJxl(monoFrame, input.frameMetadata, devSettings,
                                     look, input.jxl)
@@ -169,7 +165,8 @@ internal class RawFrameSaveJob(
                                     typeSuffix = input.fileNameSuffix,
                                     gps = input.gps,
                                     subfolder = input.subfolder,
-                                    quality = input.outputSettings.jpegQuality
+                                    quality = input.outputSettings.jpegQuality,
+                                    displayP3 = input.outputSettings.displayP3
                                 )
                             } else {
                                 JxlSaver(context).save(

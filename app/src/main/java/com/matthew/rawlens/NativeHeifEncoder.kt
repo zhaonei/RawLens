@@ -31,10 +31,13 @@ object NativeHeifEncoder {
         quality: Int,
         exif: ByteArray,
         output: ParcelFileDescriptor,
+        displayP3: Boolean,
+        orientation: Int,
     ) {
         if (!loaded) throw IOException("HEIF encoder is not bundled in this build")
         val error = nativeEncode(
-            rgbaHalf, width, height, quality.coerceIn(1, 100), exif, output.fd
+            rgbaHalf, width, height, quality.coerceIn(1, 100), exif, output.fd,
+            displayP3, orientation
         )
         if (error != null) throw IOException(error)
     }
@@ -46,5 +49,7 @@ object NativeHeifEncoder {
         quality: Int,
         exif: ByteArray,
         fd: Int,
+        displayP3: Boolean,
+        orientation: Int,
     ): String?
 }

@@ -174,16 +174,14 @@ internal class BurstMergeRunner(private val appContext: Context) {
             if (format.includesJpeg) {
                 val developer = RawDevelopmentCoordinator(appContext)
                 if (inputs.developedFormat != DevelopedFormat.JPEG) {
-                    val look = if (inputs.developedFormat == DevelopedFormat.HEIF) {
-                        inputs.jpeg.copy(displayP3 = true)
-                    } else inputs.jpeg
+                    val look = inputs.jpeg
                     val developed = developer.developMfsrJxl(merged.rgb, merged.width, merged.height,
                         outputMetadata, RawDevelopmentSettings(denoise = inputs.denoise),
                         look = look, jxl = inputs.jxl, hdrWhite = merged.hdrWhite)
                     outputs += if (inputs.developedFormat == DevelopedFormat.HEIF) {
                         HeifSaver(appContext).save(developed, outputMetadata, null,
                             captureTimeMillis = captureId, typeSuffix = CaptureFileNames.TYPE_MFSR,
-                            quality = inputs.jpeg.jpegQuality)
+                            quality = inputs.jpeg.jpegQuality, displayP3 = inputs.jpeg.displayP3)
                     } else {
                         JxlSaver(appContext).save(developed, outputMetadata, null,
                             captureTimeMillis = captureId, typeSuffix = CaptureFileNames.TYPE_MFSR)
@@ -247,16 +245,14 @@ internal class BurstMergeRunner(private val appContext: Context) {
             if (format.includesJpeg) {
                 val developer = RawDevelopmentCoordinator(appContext)
                 if (inputs.developedFormat != DevelopedFormat.JPEG) {
-                    val look = if (inputs.developedFormat == DevelopedFormat.HEIF) {
-                        inputs.jpeg.copy(displayP3 = true)
-                    } else inputs.jpeg
+                    val look = inputs.jpeg
                     val developed = developer.developMfsrJxl(merged.rgb, merged.width, merged.height,
                         outputMetadata, RawDevelopmentSettings(denoise = inputs.denoise),
                         look = look, jxl = inputs.jxl, hdrWhite = merged.hdrWhite)
                     outputs += if (inputs.developedFormat == DevelopedFormat.HEIF) {
                         HeifSaver(appContext).save(developed, outputMetadata, null,
                             captureTimeMillis = captureId, typeSuffix = CaptureFileNames.TYPE_LKR,
-                            quality = inputs.jpeg.jpegQuality)
+                            quality = inputs.jpeg.jpegQuality, displayP3 = inputs.jpeg.displayP3)
                     } else {
                         JxlSaver(appContext).save(developed, outputMetadata, null,
                             captureTimeMillis = captureId, typeSuffix = CaptureFileNames.TYPE_LKR)
@@ -361,16 +357,14 @@ internal class BurstMergeRunner(private val appContext: Context) {
             Log.i("BurstMergeRunner", "Offline HDR+ developing ${inputs.developedFormat}")
             val developer = RawDevelopmentCoordinator(appContext)
             if (inputs.developedFormat != DevelopedFormat.JPEG) {
-                val look = if (inputs.developedFormat == DevelopedFormat.HEIF) {
-                    inputs.jpeg.copy(displayP3 = true)
-                } else inputs.jpeg
+                val look = inputs.jpeg
                 val developed = developer.developMergedJxl(merged, refMeta,
                     RawDevelopmentSettings(denoise = inputs.denoise, exposureEv = 0.0),
                     look = look, jxl = inputs.jxl)
                 outputs += if (inputs.developedFormat == DevelopedFormat.HEIF) {
                     HeifSaver(appContext).save(developed, refMeta, null,
                         captureTimeMillis = captureId, typeSuffix = CaptureFileNames.TYPE_HDRPLUS,
-                        quality = inputs.jpeg.jpegQuality)
+                        quality = inputs.jpeg.jpegQuality, displayP3 = inputs.jpeg.displayP3)
                 } else {
                     JxlSaver(appContext).save(developed, refMeta, null,
                         captureTimeMillis = captureId,

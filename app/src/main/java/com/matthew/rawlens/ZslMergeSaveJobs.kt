@@ -247,9 +247,7 @@ internal class HdrPlusZslSaveJob(private val context: Context, private val host:
             // itself (same highlight guards as single-frame). The DNG above stays
             // linear and dark; only this developed still lifts.
             if (developedFormat != DevelopedFormat.JPEG) {
-                val look = if (developedFormat == DevelopedFormat.HEIF) {
-                    outputSettings.copy(displayP3 = true)
-                } else outputSettings
+                val look = outputSettings
                 val developed = developMergedOrMonoJxl(mono, merged, refMetadata,
                     RawDevelopmentSettings(
                         denoise = denoise,
@@ -266,7 +264,8 @@ internal class HdrPlusZslSaveJob(private val context: Context, private val host:
                     HeifSaver(context).save(developed, refMetadata, refResult,
                         captureTimeMillis = captureTimeMillis,
                         typeSuffix = CaptureFileNames.TYPE_HDRPLUS, gps = captureGps,
-                        quality = outputSettings.jpegQuality)
+                        quality = outputSettings.jpegQuality,
+                        displayP3 = outputSettings.displayP3)
                 } else {
                     JxlSaver(context).save(developed, refMetadata, refResult,
                         captureTimeMillis = captureTimeMillis,
@@ -444,9 +443,7 @@ internal class MfsrZslSaveJob(private val context: Context, private val host: Hd
                 )
                 val developer = host.developer()
                 if (developedFormat != DevelopedFormat.JPEG) {
-                    val look = if (developedFormat == DevelopedFormat.HEIF) {
-                        outputSettings.copy(displayP3 = true)
-                    } else outputSettings
+                    val look = outputSettings
                     val developed = developer.developMfsrJxl(merged.rgb, merged.width, merged.height,
                         merged.refMetadata, development,
                         look = look, jxl = jxlSettings, hdrWhite = merged.hdrWhite)
@@ -455,7 +452,8 @@ internal class MfsrZslSaveJob(private val context: Context, private val host: Hd
                         HeifSaver(context).save(developed, merged.refMetadata, merged.refResult,
                             captureTimeMillis = captureTimeMillis,
                             typeSuffix = settings.mergeFileSuffix(), gps = captureGps,
-                            quality = outputSettings.jpegQuality)
+                            quality = outputSettings.jpegQuality,
+                            displayP3 = outputSettings.displayP3)
                     } else {
                         JxlSaver(context).save(developed, merged.refMetadata, merged.refResult,
                             captureTimeMillis = captureTimeMillis,

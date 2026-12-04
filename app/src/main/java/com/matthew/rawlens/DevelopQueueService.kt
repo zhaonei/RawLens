@@ -103,15 +103,15 @@ class DevelopQueueService : Service() {
                         }
                         DevelopedFormat.HEIF -> {
                             val jxl = MergeScreenSettings.jxl(DevelopQueueLook.prefs(this))
-                            val heifLook = look.copy(displayP3 = true)
                             val developed = if (cfa == null) {
-                                developer.developMfsrJxl(image.rgb, image.width, image.height, metadata, settings, heifLook, jxl)
+                                developer.developMfsrJxl(image.rgb, image.width, image.height, metadata, settings, look, jxl)
                             } else {
-                                developer.developCfaJxl(cfa, metadata, settings, heifLook, jxl)
+                                developer.developCfaJxl(cfa, metadata, settings, look, jxl)
                             }
                             HeifSaver(this).save(developed, metadata, null, captureTimeMillis = time,
                                 typeSuffix = "DEVELOPED", subfolder = "Developed", sourceCamera = sourceCamera,
-                                quality = look.jpegQuality, onPublished = { outputUri = it })
+                                quality = look.jpegQuality, displayP3 = look.displayP3,
+                                onPublished = { outputUri = it })
                         }
                         DevelopedFormat.JPEG -> {
                             val developed = if (cfa == null) {

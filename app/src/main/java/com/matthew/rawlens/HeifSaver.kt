@@ -29,6 +29,7 @@ class HeifSaver(private val context: Context) {
         subfolder: String? = null,
         sourceCamera: Pair<String?, String?>? = null,
         quality: Int = 90,
+        displayP3: Boolean = false,
         onPublished: ((Uri) -> Unit)? = null,
     ): String = developed.use {
         val startedAt = SystemClock.elapsedRealtime()
@@ -52,7 +53,7 @@ class HeifSaver(private val context: Context) {
                     it == CaptureResult.CONTROL_AWB_MODE_AUTO
                 },
                 captureTimeMillis = captureTimeMillis,
-                displayP3 = true,
+                displayP3 = displayP3,
                 gps = gps,
                 make = if (sourceCamera == null) Build.MANUFACTURER else sourceCamera.first.orEmpty(),
                 model = if (sourceCamera == null) Build.MODEL else sourceCamera.second.orEmpty(),
@@ -79,12 +80,44 @@ class HeifSaver(private val context: Context) {
                 "HEIF save ${developed.width}x${developed.height} q=$quality " +
                     "encode=${encodedAt - startedAt}ms publish=${SystemClock.elapsedRealtime() - encodedAt}ms"
             )
+            removeSiblingJpeg(displayName, relativePath)
             return displayName
         } catch (failure: Exception) {
             runCatching { resolver.delete(uri, null, null) }
             throw failure
         }
     }
+
+    /**
+     * HEIF capture writes exactly one still. Some gallery/tooling paths still
+     * materialise a same-named JPEG next to it (legacy thumbnail/preview file);
+     * drop that sibling so one press never leaves two images. Only an exact
+     * display-name match in the same folder is removed.
+     */
+    private fun removeSiblingJpeg(displayName: String, relativePath: String) {
+        val jpegName = displayName.substringBeforeLast('.') + ".jpg"
+        runCatching {
+            val resolver = context.contentResolver
+            val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            resolver.query(
+                collection,
+                arrayOf(MediaStore.MediaColumns._ID),
+                "${MediaStore.MediaColumns.DISPLAY_NAME}=? AND ${MediaStore.MediaColumns.RELATIVE_PATH}=?",
+                arrayOf(jpegName, relativePath.ensureTrailingSlash()),
+                null,
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val id = cursor.getLong(0)
+                    resolver.delete(
+                        android.content.ContentUris.withAppendedId(collection, id), null, null
+                    )
+                    Log.i(LOG_TAG, "Removed sibling JPEG $jpegName in $relativePath")
+                }
+            }
+        }
+    }
+
+    private fun String.ensureTrailingSlash(): String = if (endsWith("/")) this else "$this/"
 
     private fun insertPendingOutput(values: ContentValues, subfolder: String?): Uri {
         val resolver = context.contentResolver
