@@ -619,6 +619,7 @@ if(RAWLENS_ENABLE_HEIF)
                 "-DCMAKE_POSITION_INDEPENDENT_CODE=ON"
                 "-DBUILD_SHARED_LIBS=OFF"
                 "-DBUILD_DOCUMENTATION=OFF"
+                "-DBUILD_TESTING=OFF"
                 "-DWITH_EXAMPLES=OFF"
                 "-DWITH_LIBDE265=OFF"
                 "-DWITH_X265=ON"
