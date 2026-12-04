@@ -29,6 +29,8 @@ class MotionPhotoRing(
     private val requestedFps: Int = 60,
     /** true: encoder takes YUV buffers from a second camera output; false: Surface from the VF. */
     private val bufferInput: Boolean = false,
+    /** 10-bit source (RAW development); 8-bit camera YUV stays a Main profile clip. */
+    private val tenBit: Boolean = false,
 ) : AutoCloseable {
     /** Size/rate actually configured after the encoder probe (may be lower). */
     @Volatile
@@ -131,7 +133,8 @@ class MotionPhotoRing(
                         setInteger(MediaFormat.KEY_BIT_RATE, bitrateFor(size.first, size.second, rate))
                         setInteger(MediaFormat.KEY_FRAME_RATE, rate)
                         setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-                        setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10)
+                        setInteger(MediaFormat.KEY_PROFILE, if (tenBit) MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10
+                            else MediaCodecInfo.CodecProfileLevel.HEVCProfileMain)
                         setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT2020)
                         setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
                         setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_FULL)

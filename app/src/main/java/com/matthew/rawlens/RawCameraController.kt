@@ -9666,7 +9666,23 @@ class RawCameraController(
             Log.i(LOG_TAG, "Motion photo: HAL rejected the extra YUV output earlier; stills only")
             return
         }
-        val (requestWidth, requestHeight) = settings.clipSize
+        val (wantedWidth, wantedHeight) = settings.clipSize
+        // The requested size is a ceiling: HALs list specific YUV sizes, so take the
+        // largest 4:3 one that fits instead of being refused for an unlisted size.
+        val yuvSizes = (vendorKeyCharacteristics ?: characteristics)
+            ?.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+            ?.getOutputSizes(android.graphics.ImageFormat.YUV_420_888).orEmpty()
+        val wantedAspect = wantedWidth.toDouble() / wantedHeight
+        val supported = yuvSizes
+            .filter { kotlin.math.abs(it.width.toDouble() / it.height - wantedAspect) < 0.02 && it.width <= wantedWidth }
+            .maxByOrNull { it.width.toLong() * it.height }
+        val requestWidth = supported?.width ?: wantedWidth
+        val requestHeight = supported?.height ?: wantedHeight
+        if (supported == null) {
+            Log.i(LOG_TAG, "Motion photo: ${wantedWidth}x$wantedHeight not listed; asking the HAL anyway")
+        } else if (supported.width != wantedWidth) {
+            Log.i(LOG_TAG, "Motion photo: ${wantedWidth}x$wantedHeight not listed; using ${requestWidth}x$requestHeight")
+        }
         val ring = MotionPhotoRing(
             requestWidth, requestHeight,
             windowUs = settings.seconds * 1_000_000L,

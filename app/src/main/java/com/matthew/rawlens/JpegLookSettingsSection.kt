@@ -120,11 +120,19 @@ internal class JpegLookSettingsSection(
         kit.content.addView(durationButton)
         val resolutionButton = Button(activity).apply {
             fun refresh() {
-                text = "Motion resolution: " + if (motion.longEdge >= 2560) "2K (1440p)" else "1080p"
+                text = "Motion resolution: " + when {
+                    motion.longEdge >= 3840 -> "4K (4:3)"
+                    motion.longEdge >= 2560 -> "2K (1440p)"
+                    else -> "1080p"
+                }
             }
             refresh()
             setOnClickListener {
-                motion = motion.copy(longEdge = if (motion.longEdge >= 2560) 1920 else 2560)
+                motion = motion.copy(longEdge = when {
+                    motion.longEdge >= 3840 -> 1920
+                    motion.longEdge >= 2560 -> 3840
+                    else -> 2560
+                })
                 motion.save(host.lensPreferences().edit()).apply()
                 refresh()
             }

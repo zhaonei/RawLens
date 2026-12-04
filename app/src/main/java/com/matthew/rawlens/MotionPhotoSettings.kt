@@ -23,7 +23,11 @@ data class MotionPhotoSettings(
 ) {
     fun bounded(): MotionPhotoSettings = copy(
         seconds = seconds.coerceIn(MIN_SECONDS, MAX_SECONDS),
-        longEdge = if (longEdge >= 2560) 2560 else 1920,
+        longEdge = when {
+            longEdge >= 3840 -> 3840
+            longEdge >= 2560 -> 2560
+            else -> 1920
+        },
         fps = if (fps == 60) 60 else 30,
     )
 
@@ -32,9 +36,13 @@ data class MotionPhotoSettings(
             .putInt(KEY_LONG_EDGE, it.longEdge).putInt(KEY_FPS, it.fps)
     }
 
-    /** Encoding resolution for a 4:3 still: 1440x1080 or 1920x1440 (2K, 4:3). */
+    /** Encoding resolution for a 4:3 clip: 1920x1440, 2560x1920 or 3840x2880. */
     val clipSize: Pair<Int, Int>
-        get() = if (longEdge >= 2560) 2560 to 1920 else 1920 to 1440
+        get() = when {
+            longEdge >= 3840 -> 3840 to 2880
+            longEdge >= 2560 -> 2560 to 1920
+            else -> 1920 to 1440
+        }
 
     companion object {
         const val KEY_ENABLED = "motion_photo_enabled"
