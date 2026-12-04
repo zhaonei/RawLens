@@ -659,10 +659,13 @@ if(RAWLENS_ENABLE_HEIF)
         file(MAKE_DIRECTORY "${RAWLENS_HEIF_API_GEN}/libheif")
         file(WRITE "${RAWLENS_HEIF_API_GEN}/libheif/heif_version.h" "${RAWLENS_HEIF_VERSION_TEXT}")
 
+        # The bridge never includes x265 headers (libheif owns that API), so the
+        # imported target must not advertise an include directory: CMake validates
+        # INTERFACE_INCLUDE_DIRECTORIES at configure time, before ExternalProject
+        # has installed anything, and fails on the not-yet-existing path.
         add_library(rawlens_x265 STATIC IMPORTED GLOBAL)
         set_target_properties(rawlens_x265 PROPERTIES
-            IMPORTED_LOCATION "${RAWLENS_X265_LIB}"
-            INTERFACE_INCLUDE_DIRECTORIES "${RAWLENS_X265_INSTALL}/include")
+            IMPORTED_LOCATION "${RAWLENS_X265_LIB}")
         add_dependencies(rawlens_x265 rawlens_x265_external)
 
         add_library(rawlens_libheif STATIC IMPORTED GLOBAL)
