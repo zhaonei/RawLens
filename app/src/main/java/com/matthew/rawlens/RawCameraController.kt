@@ -729,6 +729,9 @@ class RawCameraController(
     @Volatile private var motionFramesFed = 0
     /** Clip of the last shutter press, awaiting the still that wraps it (step 2). */
     @Volatile private var motionPendingClip: java.io.File? = null
+    /** Clip future of a press no still has claimed yet. */
+    @Volatile private var motionClipForCapture: java.util.concurrent.CompletableFuture<java.io.File>? = null
+    @Volatile private var motionClipFrozenAtMs = 0L
     /** A full-size still owns the session: no repeating request until it ends. */
     private var photoBusy = false
     /** The separate photo session replaced the viewfinder's. */
@@ -8448,6 +8451,7 @@ class RawCameraController(
         // so DNGs, JPEGs, and sidecars share the IMG_YYYYMMDD_HHMMSS_mmm
         // stem and sort together; legacy callers mint per-frame time.
         val captureGps = gpsLocation()
+        val captureMotionClip = claimMotionClip()
         beginPendingSave()
         pendingFrameSaveCount.incrementAndGet()
         if (outputFormat.includesJpeg) beginJpegProcessing()
@@ -8483,7 +8487,8 @@ class RawCameraController(
                     dngOverrides = captureDngOverrides, dngBackend = captureDngBackend,
                     dngCompression = captureDngCompression, gps = captureGps,
                     captureTimeMillis = captureTimeMillis, fileNameSuffix = fileNameSuffix,
-                    subfolder = subfolder, captureLabel = captureLabel
+                    subfolder = subfolder, captureLabel = captureLabel,
+                    motionClip = captureMotionClip
                 ),
                 saveJobHost(releaseRawFrame, ::reportSaveState),
                 raw
@@ -9741,19 +9746,32 @@ class RawCameraController(
         ring.freeze(MOTION_POST_US)
         Log.i(LOG_TAG, "Motion photo: frozen at shutter window=${settings.seconds}s fed=$motionFramesFed")
         val target = java.io.File(context.cacheDir, "motion-${System.currentTimeMillis()}.mp4")
+        val clip = java.util.concurrent.CompletableFuture<java.io.File>()
+        motionClipForCapture = clip
+        motionClipFrozenAtMs = SystemClock.elapsedRealtime()
         Thread({
             val deadline = SystemClock.elapsedRealtime() + settings.seconds * 1_000L + 3_000L
             while (!ring.isReady() && SystemClock.elapsedRealtime() < deadline) Thread.sleep(20L)
             try {
                 ring.writeClip(target)
                 motionPendingClip = target
+                clip.complete(target)
                 Log.i(LOG_TAG, "Motion photo: clip ${target.absolutePath} bytes=${target.length()}")
             } catch (failure: Exception) {
+                clip.complete(null)
                 Log.w(LOG_TAG, "Motion photo: clip write failed", failure)
             } finally {
                 ring.resume()
             }
         }, "MotionPhotoClip").start()
+    }
+
+    /** Hands the frozen clip to the first still saved after the press, if it is still fresh. */
+    private fun claimMotionClip(): java.util.concurrent.CompletableFuture<java.io.File>? {
+        val clip = motionClipForCapture ?: return null
+        motionClipForCapture = null
+        if (SystemClock.elapsedRealtime() - motionClipFrozenAtMs > MOTION_CLIP_CLAIM_MS) return null
+        return clip
     }
 
     private fun onPhotoImage(reader: ImageReader, generation: Int) {
@@ -10223,6 +10241,8 @@ class RawCameraController(
         private const val PAIR_TIMEOUT_MS = 5_000L
         /** Post-shutter half of the motion window; the ring keeps the rest before the press. */
         private const val MOTION_POST_US = 2_000_000L
+        /** A clip only wraps the still of the press that froze it, never a later shot. */
+        private const val MOTION_CLIP_CLAIM_MS = 10_000L
         private const val FULL_SIZE_PAIR_TIMEOUT_MS = 20_000L
         private const val FULL_SIZE_DECISION_TIMEOUT_MS = 2_000L
         /** P0 flash precapture: convergence wait ceiling and poll cadence. */

@@ -34,6 +34,8 @@ internal data class RawFrameSaveInput(
     val fileNameSuffix: String?,
     val subfolder: String?,
     val captureLabel: String?,
+    /** Clip of the motion photo this press froze, if the ring owned one. */
+    val motionClip: java.util.concurrent.CompletableFuture<java.io.File>? = null,
 )
 
 /**
@@ -158,6 +160,7 @@ internal class RawFrameSaveJob(
                             }
                             host.releaseRawFrame()
                             host.publishDevelopedJxlScope(developed)
+                            var heifUri: android.net.Uri? = null
                             jpegName = if (input.developedFormat == DevelopedFormat.HEIF) {
                                 HeifSaver(context).save(
                                     developed, input.frameMetadata, result,
@@ -166,7 +169,8 @@ internal class RawFrameSaveJob(
                                     gps = input.gps,
                                     subfolder = input.subfolder,
                                     quality = input.outputSettings.jpegQuality,
-                                    displayP3 = input.outputSettings.displayP3
+                                    displayP3 = input.outputSettings.displayP3,
+                                    onPublished = { heifUri = it }
                                 )
                             } else {
                                 JxlSaver(context).save(
@@ -182,6 +186,10 @@ internal class RawFrameSaveJob(
                                 "Developed JXL saved name=$jpegName " +
                                     "pendingSaves=${host.pendingSaves()}"
                             )
+                            val clip = input.motionClip
+                            if (heifUri != null && clip != null) {
+                                MotionPhotoSaver.publishPairedVideo(context, heifUri!!, clip, input.captureTimeMillis)
+                            }
                         } else {
                             val developed = if (monoFrame != null) {
                                 developer.developMonoJpeg(monoFrame, input.frameMetadata, devSettings,
@@ -196,6 +204,7 @@ internal class RawFrameSaveJob(
                                 )
                             }
                             host.releaseRawFrame()
+                            var jpegUri: android.net.Uri? = null
                             try {
                                 jpegName = JpegSaver(context).save(
                                     developed, input.frameMetadata, result,
@@ -203,7 +212,8 @@ internal class RawFrameSaveJob(
                                     typeSuffix = input.fileNameSuffix,
                                     gps = input.gps,
                                     subfolder = input.subfolder,
-                                    monochromeMode = monoFrame?.mode
+                                    monochromeMode = monoFrame?.mode,
+                                    onPublished = { jpegUri = it }
                                 )
                                 host.publishDevelopedScope(developed.bitmap)
                                 Log.i(
@@ -211,6 +221,10 @@ internal class RawFrameSaveJob(
                                     "Developed JPEG saved name=$jpegName " +
                                         "pendingSaves=${host.pendingSaves()}"
                                 )
+                                val clip = input.motionClip
+                                if (jpegUri != null && clip != null) {
+                                    MotionPhotoSaver.attachJpeg(context, jpegUri!!, clip)
+                                }
                             } finally {
                                 recycleUltraHdrGainmapContents(developed)
                                 developed.bitmap.recycle()
