@@ -93,7 +93,10 @@ heif_error writeToFd(heif_context*, const void* data, size_t size, void* userdat
         }
         written += static_cast<size_t>(n);
     }
-    return heif_error{heif_error_Ok, heif_suberror_Unspecified, nullptr};
+    // libheif rejects a successful writer callback whose error text is null
+    // ("heif_writer callback returned a null error text"), so success carries
+    // an empty message rather than nullptr.
+    return heif_error{heif_error_Ok, heif_suberror_Unspecified, ""};
 }
 
 jstring errorString(JNIEnv* env, const char* prefix, heif_error error) {
