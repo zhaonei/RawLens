@@ -33,12 +33,10 @@ constexpr int kBitDepth = 10;
 constexpr float kYOffset = 64.0f;
 constexpr float kYScale = 876.0f;
 constexpr float kCOffset = 512.0f;
-constexpr float kCScale = 448.0f;
+constexpr float kCScale = 896.0f;
 
-// BT.2020 non-constant luminance, matching the NCLX matrix written below.
-constexpr float kKr = 0.2627f;
-constexpr float kKb = 0.0593f;
-constexpr float kKg = 1.0f - kKr - kKb;
+// YCbCr matrix coefficients are chosen per output space below: BT.2020 for
+// Display P3, BT.709 for sRGB, matching the NCLX matrix that is written.
 
 inline float halfToFloat(uint16_t h) {
     const uint32_t sign = (h & 0x8000u) << 16;
@@ -166,6 +164,9 @@ Java_com_matthew_rawlens_NativeHeifEncoder_nativeEncode(
     const int yStrideCodes = yStride / 2;
     const int cStrideCodes = cbStride / 2;
 
+    const float kr = displayP3 ? 0.2627f : 0.2126f;
+    const float kb = displayP3 ? 0.0593f : 0.0722f;
+    const float kg = 1.0f - kr - kb;
     const auto* src16 = reinterpret_cast<const uint16_t*>(source);
     for (int y = 0; y < height; ++y) {
         const uint16_t* row = src16 + static_cast<long>(y) * width * 4;
@@ -173,11 +174,11 @@ Java_com_matthew_rawlens_NativeHeifEncoder_nativeEncode(
             const float r = halfToFloat(row[x * 4 + 0]);
             const float g = halfToFloat(row[x * 4 + 1]);
             const float b = halfToFloat(row[x * 4 + 2]);
-            const float luma = kKr * r + kKg * g + kKb * b;
+            const float luma = kr * r + kg * g + kb * b;
             yPlane[y * yStrideCodes + x] = toCode(luma, kYOffset, kYScale);
             if ((y & 1) == 0 && (x & 1) == 0) {
-                const float cb = (b - luma) / (2.0f * (1.0f - kKb));
-                const float cr = (r - luma) / (2.0f * (1.0f - kKr));
+                const float cb = (b - luma) / (2.0f * (1.0f - kb));
+                const float cr = (r - luma) / (2.0f * (1.0f - kr));
                 const int ci = (y / 2) * cStrideCodes + (x / 2);
                 cbPlane[ci] = toCode(cb, kCOffset, kCScale);
                 crPlane[ci] = toCode(cr, kCOffset, kCScale);
