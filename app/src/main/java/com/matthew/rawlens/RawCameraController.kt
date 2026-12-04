@@ -8872,7 +8872,7 @@ class RawCameraController(
     private fun photoPreviewOutput(settings: JpegOutputSettings): JpegOutputSettings = when {
         settings.photoLut == null -> settings
         photoControlsBeforeVideo != null -> settings.copy(photoLut = null)
-        captureFormat.includesJpeg && developedFormat == DevelopedFormat.JXL ->
+        captureFormat.includesJpeg && developedFormat != DevelopedFormat.JPEG ->
             settings.copy(displayP3 = jxlOutputSettings.displayP3)
         else -> settings
     }

@@ -228,6 +228,10 @@ internal class PhotoSettingsTab(
             }
             refresh()
             setOnClickListener { kit.chooseEnum("Format", host.developedFormat, { it.label }) { next ->
+                if (!next.isAvailable) {
+                    host.setStatus("${next.label} ENCODER NOT BUNDLED")
+                    return@chooseEnum
+                }
                 if (!host.controller.setDevelopedFormat(next)) {
                     host.setStatus("SETTINGS AFTER SAVES")
                     return@chooseEnum

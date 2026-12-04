@@ -572,7 +572,16 @@ class Gles31AmazeProcessor(
                             check(it >= 0) { "rcd_final uniform 'u_camera_white_normalized' is missing" }
                         }, cameraWhiteNormalized[0], cameraWhiteNormalized[1], cameraWhiteNormalized[2]
                     )
-                    GLES31.glUniform2f(GLES31.glGetUniformLocation(program, "u_white_window"), 0.70f, 0.99f)
+                    // LDR window: near-clipped camera values are neutralized. A bracket
+                    // merge puts the sensor clip at `whiteScale`, and rcd_final multiplies
+                    // the window by it; reusing the LDR 0.70..0.99 then neutralizes a huge
+                    // bright band toward the highlight white (a blue rectangle where the
+                    // ultra-wide white balance is blue). HDR merges only neutralize the
+                    // all-frames-clipped fallback, exactly like the CFA merged path.
+                    val whiteWindow = if (whiteScale > 1.02f) floatArrayOf(0.995f, 1.0f)
+                    else floatArrayOf(0.70f, 0.99f)
+                    GLES31.glUniform2f(GLES31.glGetUniformLocation(program, "u_white_window"),
+                        whiteWindow[0], whiteWindow[1])
                     GLES31.glUniform1f(GLES31.glGetUniformLocation(program, "u_white_scale"), whiteScale)
                     GLES31.glUniform1i(
                         GLES31.glGetUniformLocation(program, "u_camera_linear").also {

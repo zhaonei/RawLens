@@ -94,6 +94,58 @@ internal class JpegLookSettingsSection(
             return true
         }
         if (cameraOnly) {
+        kit.content.addView(kit.sectionTitle("Motion photo"))
+        var motion = MotionPhotoSettings.read(host.lensPreferences())
+        val motionSwitch = SettingsSwitch(activity).apply {
+            text = "Motion photo (still + 10-bit clip)"
+            isChecked = motion.enabled
+            setOnCheckedChangeListener { _, checked ->
+                motion = motion.copy(enabled = checked)
+                motion.save(host.lensPreferences().edit()).apply()
+            }
+        }
+        kit.content.addView(motionSwitch)
+        val durationButton = Button(activity).apply {
+            fun refresh() { text = "Motion clip: ${motion.seconds} s" }
+            refresh()
+            setOnClickListener {
+                val index = MotionPhotoSettings.DURATIONS.indexOf(motion.seconds)
+                motion = motion.copy(
+                    seconds = MotionPhotoSettings.DURATIONS[(index + 1) % MotionPhotoSettings.DURATIONS.size]
+                )
+                motion.save(host.lensPreferences().edit()).apply()
+                refresh()
+            }
+        }
+        kit.content.addView(durationButton)
+        val resolutionButton = Button(activity).apply {
+            fun refresh() {
+                text = "Motion resolution: " + if (motion.longEdge >= 2560) "2K (1440p)" else "1080p"
+            }
+            refresh()
+            setOnClickListener {
+                motion = motion.copy(longEdge = if (motion.longEdge >= 2560) 1920 else 2560)
+                motion.save(host.lensPreferences().edit()).apply()
+                refresh()
+            }
+        }
+        kit.content.addView(resolutionButton)
+        val fpsButton = Button(activity).apply {
+            fun refresh() { text = "Motion frame rate: ${motion.fps} fps" }
+            refresh()
+            setOnClickListener {
+                motion = motion.copy(fps = if (motion.fps == 60) 30 else 60)
+                motion.save(host.lensPreferences().edit()).apply()
+                refresh()
+            }
+        }
+        kit.content.addView(fpsButton)
+        kit.content.addView(kit.sectionDesc(
+            "Keeps a 10-bit HEVC clip from the viewfinder ring around the shutter and " +
+                "attaches it to the still (JPEG motion photo / paired HEIF). Capture uses " +
+                "the stills session; no video session is opened. The encoder probes 2K60 " +
+                "and steps down to the fastest rate the device advertises (2K30 / 1080p60 / 1080p30)."
+        ))
         kit.content.addView(kit.sectionTitle("Black & white"))
         kit.content.addView(Button(activity).apply {
             fun refresh() { text = "B&W: ${currentJpegSettings.mono.mode.label}" }

@@ -53,8 +53,8 @@ class DevelopQueueService : Service() {
             try {
                 DevelopQueueLook.ensureSeeded(this)
                 val format = DevelopQueueLook.format(this)
-                check(format != DevelopedFormat.JXL || NativeJxlEncoder.isAvailable()) {
-                    "JXL encoding is unavailable in this build. Select JPEG to retry."
+                check(format == DevelopedFormat.JPEG || format.isAvailable) {
+                    "${format.label} encoding is unavailable in this build. Select JPEG to retry."
                 }
                 DevelopQueue.update(this,item.copy(state="Developing",detail="Reading DNG…"))
                 promote(item.name)
@@ -99,6 +99,18 @@ class DevelopQueueService : Service() {
                             }
                             JxlSaver(this).save(developed, metadata, null, captureTimeMillis = time,
                                 typeSuffix = "DEVELOPED", subfolder = "Developed", sourceCamera = sourceCamera,
+                                onPublished = { outputUri = it })
+                        }
+                        DevelopedFormat.HEIF -> {
+                            val jxl = MergeScreenSettings.jxl(DevelopQueueLook.prefs(this))
+                            val developed = if (cfa == null) {
+                                developer.developMfsrJxl(image.rgb, image.width, image.height, metadata, settings, look, jxl)
+                            } else {
+                                developer.developCfaJxl(cfa, metadata, settings, look, jxl)
+                            }
+                            HeifSaver(this).save(developed, metadata, null, captureTimeMillis = time,
+                                typeSuffix = "DEVELOPED", subfolder = "Developed", sourceCamera = sourceCamera,
+                                quality = look.jpegQuality, displayP3 = look.displayP3,
                                 onPublished = { outputUri = it })
                         }
                         DevelopedFormat.JPEG -> {

@@ -559,3 +559,155 @@ foreach(_mhc_target rawLensVfEgl rawLensDualRaw)
     add_dependencies(${_mhc_target} rawLensMhcGreenSpirv)
     target_include_directories(${_mhc_target} PRIVATE "${MHC_GREEN_GENERATED}")
 endforeach()
+
+# ---------------------------------------------------------------------------
+# 10-bit HEIF still writer (libheif + x265, both built from source).
+#
+# libheif is LGPL-3.0 and x265 is GPL-2.0; both are compatible with this
+# GPL-3.0-or-later app (see NOTICE.md). They are compiled out of tree as
+# static libraries so the APK only grows by the code actually used:
+#   * x265 is built 10-bit only (HIGH_BIT_DEPTH), no CLI, no assembly, so
+#     libheif's x265 plugin can encode HEVC Main10 without a second build;
+#   * libheif is built encoder-only with every decoder/plugin disabled.
+# Source trees come from the third_party submodules (CI checks them out
+# recursively), so no network access is needed at configure time.
+#
+# The JNI bridge (heif/heif_jni.cpp) converts the developed 16-bit RGB to
+# 10-bit YCbCr and writes the HEIC container with EXIF metadata.
+# ---------------------------------------------------------------------------
+option(RAWLENS_ENABLE_HEIF "Bundle the libheif/x265 10-bit HEIF encoder" ON)
+if(RAWLENS_ENABLE_HEIF)
+    set(RAWLENS_X265_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/x265/source")
+    set(RAWLENS_LIBHEIF_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/libheif")
+    set(RAWLENS_X265_BUILD "${CMAKE_CURRENT_BINARY_DIR}/x265_heif")
+    set(RAWLENS_X265_INSTALL "${CMAKE_CURRENT_BINARY_DIR}/x265_heif_install")
+    set(RAWLENS_HEIF_BUILD "${CMAKE_CURRENT_BINARY_DIR}/libheif_heif")
+    set(RAWLENS_HEIF_INSTALL "${CMAKE_CURRENT_BINARY_DIR}/libheif_heif_install")
+    set(RAWLENS_X265_LIB "${RAWLENS_X265_INSTALL}/lib/libx265.a")
+    set(RAWLENS_HEIF_LIB "${RAWLENS_HEIF_INSTALL}/lib/libheif.a")
+
+    if(EXISTS "${RAWLENS_X265_SOURCE}/CMakeLists.txt" AND EXISTS "${RAWLENS_LIBHEIF_SOURCE}/CMakeLists.txt")
+        ExternalProject_Add(rawlens_x265_external
+            SOURCE_DIR "${RAWLENS_X265_SOURCE}"
+            BINARY_DIR "${RAWLENS_X265_BUILD}"
+            DOWNLOAD_COMMAND ""
+            UPDATE_COMMAND ""
+            PATCH_COMMAND ""
+            CMAKE_GENERATOR "${CMAKE_GENERATOR}"
+            CMAKE_ARGS
+                "-DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}"
+                "-DANDROID_ABI=${ANDROID_ABI}"
+                "-DANDROID_PLATFORM=${ANDROID_PLATFORM}"
+                "-DANDROID_NDK=${ANDROID_NDK}"
+                "-DANDROID_STL=c++_shared"
+                "-DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}"
+                "-DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
+                "-DCMAKE_INSTALL_PREFIX=${RAWLENS_X265_INSTALL}"
+                "-DCMAKE_INSTALL_LIBDIR=lib"
+                "-DCMAKE_POSITION_INDEPENDENT_CODE=ON"
+                "-DENABLE_SHARED=OFF"
+                "-DENABLE_CLI=OFF"
+                "-DENABLE_ASSEMBLY=OFF"
+                "-DENABLE_PIC=ON"
+                "-DHIGH_BIT_DEPTH=ON"
+                "-DEXPORT_C_API=ON"
+            BUILD_COMMAND "${CMAKE_COMMAND}" --build <BINARY_DIR> --target install
+            INSTALL_COMMAND ""
+            BUILD_BYPRODUCTS "${RAWLENS_X265_LIB}"
+        )
+
+        ExternalProject_Add(rawlens_libheif_external
+            DEPENDS rawlens_x265_external
+            SOURCE_DIR "${RAWLENS_LIBHEIF_SOURCE}"
+            BINARY_DIR "${RAWLENS_HEIF_BUILD}"
+            DOWNLOAD_COMMAND ""
+            UPDATE_COMMAND ""
+            PATCH_COMMAND ""
+            CMAKE_GENERATOR "${CMAKE_GENERATOR}"
+            CMAKE_ARGS
+                "-DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}"
+                "-DANDROID_ABI=${ANDROID_ABI}"
+                "-DANDROID_PLATFORM=${ANDROID_PLATFORM}"
+                "-DANDROID_NDK=${ANDROID_NDK}"
+                "-DANDROID_STL=c++_shared"
+                "-DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}"
+                "-DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
+                "-DCMAKE_INSTALL_PREFIX=${RAWLENS_HEIF_INSTALL}"
+                "-DCMAKE_INSTALL_LIBDIR=lib"
+                "-DCMAKE_POSITION_INDEPENDENT_CODE=ON"
+                "-DBUILD_SHARED_LIBS=OFF"
+                "-DBUILD_DOCUMENTATION=OFF"
+                "-DBUILD_TESTING=OFF"
+                "-DWITH_EXAMPLES=OFF"
+                "-DWITH_LIBDE265=OFF"
+                "-DWITH_X265=ON"
+                "-DWITH_AOM_ENCODER=OFF"
+                "-DWITH_AOM_DECODER=OFF"
+                "-DWITH_RAV1E=OFF"
+                "-DWITH_SVTAV1=OFF"
+                "-DWITH_DAV1D=OFF"
+                "-DWITH_FFMPEG_DECODER=OFF"
+                "-DWITH_JPEG_DECODER=OFF"
+                "-DWITH_JPEG_ENCODER=OFF"
+                "-DWITH_OPENJPEG_DECODER=OFF"
+                "-DWITH_OPENJPEG_ENCODER=OFF"
+                "-DWITH_OPENH264_DECODER=OFF"
+                "-DWITH_KVAZAAR=OFF"
+                "-DWITH_UVG266=OFF"
+                "-DWITH_VVDEC=OFF"
+                "-DWITH_VVENC=OFF"
+                "-DWITH_GDK_PIXBUF=OFF"
+                "-DWITH_LIBSHARPYUV=OFF"
+                "-DWITH_UNCOMPRESSED_CODEC=OFF"
+                "-DWITH_PLUGIN_LOADING=OFF"
+                "-DCMAKE_PREFIX_PATH=${RAWLENS_X265_INSTALL}"
+                "-DX265_INCLUDE_DIR=${RAWLENS_X265_INSTALL}/include"
+                "-DX265_LIBRARY=${RAWLENS_X265_LIB}"
+            BUILD_COMMAND "${CMAKE_COMMAND}" --build <BINARY_DIR> --target install
+            INSTALL_COMMAND ""
+            BUILD_BYPRODUCTS "${RAWLENS_HEIF_LIB}"
+        )
+
+        # heif.h includes a generated heif_version.h; generate it from the
+        # template so the bridge can use the real headers instead of a
+        # hand-copied ABI subset.
+        file(READ "${RAWLENS_LIBHEIF_SOURCE}/libheif/api/libheif/heif_version.h.in" RAWLENS_HEIF_VERSION_TEMPLATE)
+        string(REPLACE "@PROJECT_VERSION_MAJOR@" "1" RAWLENS_HEIF_VERSION_TEXT "${RAWLENS_HEIF_VERSION_TEMPLATE}")
+        string(REPLACE "@PROJECT_VERSION_MINOR@" "19" RAWLENS_HEIF_VERSION_TEXT "${RAWLENS_HEIF_VERSION_TEXT}")
+        string(REPLACE "@PROJECT_VERSION_PATCH@" "7" RAWLENS_HEIF_VERSION_TEXT "${RAWLENS_HEIF_VERSION_TEXT}")
+        string(REPLACE "@PLUGIN_DIRECTORY@" "" RAWLENS_HEIF_VERSION_TEXT "${RAWLENS_HEIF_VERSION_TEXT}")
+        set(RAWLENS_HEIF_API_GEN "${CMAKE_CURRENT_BINARY_DIR}/libheif_api")
+        file(MAKE_DIRECTORY "${RAWLENS_HEIF_API_GEN}/libheif")
+        file(WRITE "${RAWLENS_HEIF_API_GEN}/libheif/heif_version.h" "${RAWLENS_HEIF_VERSION_TEXT}")
+
+        # The bridge never includes x265 headers (libheif owns that API), so the
+        # imported target must not advertise an include directory: CMake validates
+        # INTERFACE_INCLUDE_DIRECTORIES at configure time, before ExternalProject
+        # has installed anything, and fails on the not-yet-existing path.
+        add_library(rawlens_x265 STATIC IMPORTED GLOBAL)
+        set_target_properties(rawlens_x265 PROPERTIES
+            IMPORTED_LOCATION "${RAWLENS_X265_LIB}")
+        add_dependencies(rawlens_x265 rawlens_x265_external)
+
+        add_library(rawlens_libheif STATIC IMPORTED GLOBAL)
+        set_target_properties(rawlens_libheif PROPERTIES
+            IMPORTED_LOCATION "${RAWLENS_HEIF_LIB}")
+        add_dependencies(rawlens_libheif rawlens_libheif_external)
+
+        add_library(rawLensHeif SHARED heif/heif_jni.cpp)
+        target_compile_features(rawLensHeif PRIVATE cxx_std_17)
+        target_compile_options(rawLensHeif PRIVATE -O2 -fno-fast-math)
+        target_include_directories(rawLensHeif PRIVATE
+            "${RAWLENS_LIBHEIF_SOURCE}/libheif/api"
+            "${RAWLENS_HEIF_API_GEN}")
+        target_link_options(rawLensHeif PRIVATE "-Wl,-z,max-page-size=16384")
+        add_dependencies(rawLensHeif rawlens_libheif_external rawlens_x265_external)
+        find_library(RAWLENS_HEIF_LOG_LIB log REQUIRED)
+        find_library(RAWLENS_HEIF_ANDROID_LIB android REQUIRED)
+        target_link_libraries(rawLensHeif PRIVATE
+            rawlens_libheif rawlens_x265
+            "${RAWLENS_HEIF_LOG_LIB}" "${RAWLENS_HEIF_ANDROID_LIB}" z m dl)
+    else()
+        message(STATUS "RawLens: HEIF sources missing; 10-bit HEIF disabled")
+    endif()
+endif()

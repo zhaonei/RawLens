@@ -223,7 +223,8 @@ internal object LkrMerge {
     ): MfsrMerge.MfsrResult? {
         // Zoom: centre crop solved at x2; the native side area-resamples the
         // solve to the sensor size (1.5x), 2x already lands on it.
-        val zoomed = requested.zoom == LkrZoom.X1_5 || requested.zoom == LkrZoom.X2
+        // Any cropped step above 1x solves at x2; FULL_2X has factor 1 and stays unzoomed here.
+        val zoomed = requested.zoom.factor > 1f
         val settings = when {
             zoomed -> requested.copy(scale = 2, crop = requested.zoom.crop(w, h))
             requested.zoom == LkrZoom.FULL_2X || requested.fullRes -> requested.copy(scale = 2, crop = null)

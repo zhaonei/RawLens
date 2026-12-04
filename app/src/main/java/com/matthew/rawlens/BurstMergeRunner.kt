@@ -173,13 +173,19 @@ internal class BurstMergeRunner(private val appContext: Context) {
             }
             if (format.includesJpeg) {
                 val developer = RawDevelopmentCoordinator(appContext)
-                if (inputs.developedFormat == DevelopedFormat.JXL) {
+                if (inputs.developedFormat != DevelopedFormat.JPEG) {
+                    val look = inputs.jpeg
                     val developed = developer.developMfsrJxl(merged.rgb, merged.width, merged.height,
                         outputMetadata, RawDevelopmentSettings(denoise = inputs.denoise),
-                        look = inputs.jpeg, jxl = inputs.jxl, hdrWhite = if (merged.hdrBracket) merged.hdrWhite else 1f)
-                    outputs += JxlSaver(appContext).save(developed, outputMetadata, null,
-                        captureTimeMillis = captureId,
-                        typeSuffix = CaptureFileNames.TYPE_MFSR)
+                        look = look, jxl = inputs.jxl, hdrWhite = if (merged.hdrBracket) merged.hdrWhite else 1f)
+                    outputs += if (inputs.developedFormat == DevelopedFormat.HEIF) {
+                        HeifSaver(appContext).save(developed, outputMetadata, null,
+                            captureTimeMillis = captureId, typeSuffix = CaptureFileNames.TYPE_MFSR,
+                            quality = inputs.jpeg.jpegQuality, displayP3 = inputs.jpeg.displayP3)
+                    } else {
+                        JxlSaver(appContext).save(developed, outputMetadata, null,
+                            captureTimeMillis = captureId, typeSuffix = CaptureFileNames.TYPE_MFSR)
+                    }
                 } else {
                     val developed = developer.developMfsrJpeg(merged.rgb, merged.width, merged.height,
                         outputMetadata, RawDevelopmentSettings(denoise = inputs.denoise), inputs.jpeg, hdrWhite = if (merged.hdrBracket) merged.hdrWhite else 1f)
@@ -238,12 +244,19 @@ internal class BurstMergeRunner(private val appContext: Context) {
             }
             if (format.includesJpeg) {
                 val developer = RawDevelopmentCoordinator(appContext)
-                if (inputs.developedFormat == DevelopedFormat.JXL) {
+                if (inputs.developedFormat != DevelopedFormat.JPEG) {
+                    val look = inputs.jpeg
                     val developed = developer.developMfsrJxl(merged.rgb, merged.width, merged.height,
                         outputMetadata, RawDevelopmentSettings(denoise = inputs.denoise),
-                        look = inputs.jpeg, jxl = inputs.jxl, hdrWhite = if (merged.hdrBracket) merged.hdrWhite else 1f)
-                    outputs += JxlSaver(appContext).save(developed, outputMetadata, null,
-                        captureTimeMillis = captureId, typeSuffix = CaptureFileNames.TYPE_LKR)
+                        look = look, jxl = inputs.jxl, hdrWhite = if (merged.hdrBracket) merged.hdrWhite else 1f)
+                    outputs += if (inputs.developedFormat == DevelopedFormat.HEIF) {
+                        HeifSaver(appContext).save(developed, outputMetadata, null,
+                            captureTimeMillis = captureId, typeSuffix = CaptureFileNames.TYPE_LKR,
+                            quality = inputs.jpeg.jpegQuality, displayP3 = inputs.jpeg.displayP3)
+                    } else {
+                        JxlSaver(appContext).save(developed, outputMetadata, null,
+                            captureTimeMillis = captureId, typeSuffix = CaptureFileNames.TYPE_LKR)
+                    }
                 } else {
                     val developed = developer.developMfsrJpeg(merged.rgb, merged.width, merged.height,
                         outputMetadata, RawDevelopmentSettings(denoise = inputs.denoise), inputs.jpeg, hdrWhite = if (merged.hdrBracket) merged.hdrWhite else 1f)
@@ -343,13 +356,20 @@ internal class BurstMergeRunner(private val appContext: Context) {
         if (format.includesJpeg) {
             Log.i("BurstMergeRunner", "Offline HDR+ developing ${inputs.developedFormat}")
             val developer = RawDevelopmentCoordinator(appContext)
-            if (inputs.developedFormat == DevelopedFormat.JXL) {
+            if (inputs.developedFormat != DevelopedFormat.JPEG) {
+                val look = inputs.jpeg
                 val developed = developer.developMergedJxl(merged, refMeta,
                     RawDevelopmentSettings(denoise = inputs.denoise, exposureEv = 0.0),
-                    look = inputs.jpeg, jxl = inputs.jxl)
-                outputs += JxlSaver(appContext).save(developed, refMeta, null,
-                    captureTimeMillis = captureId,
-                    typeSuffix = CaptureFileNames.TYPE_HDRPLUS)
+                    look = look, jxl = inputs.jxl)
+                outputs += if (inputs.developedFormat == DevelopedFormat.HEIF) {
+                    HeifSaver(appContext).save(developed, refMeta, null,
+                        captureTimeMillis = captureId, typeSuffix = CaptureFileNames.TYPE_HDRPLUS,
+                        quality = inputs.jpeg.jpegQuality, displayP3 = inputs.jpeg.displayP3)
+                } else {
+                    JxlSaver(appContext).save(developed, refMeta, null,
+                        captureTimeMillis = captureId,
+                        typeSuffix = CaptureFileNames.TYPE_HDRPLUS)
+                }
             } else {
                 val developed = developer.developMergedJpeg(merged, refMeta,
                     RawDevelopmentSettings(denoise = inputs.denoise, exposureEv = 0.0), inputs.jpeg)

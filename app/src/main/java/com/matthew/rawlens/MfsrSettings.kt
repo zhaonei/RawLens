@@ -215,14 +215,14 @@ data class MfsrSettings(
  * sensor resolution with real super-resolved detail.
  */
 enum class LkrZoom(val factor: Float, val label: String) {
-    X1(1f, "1×"), X1_5(1.5f, "1.5×"), X2(2f, "2×"),
+    X1(1f, "1×"), X1_2(1.2f, "1.2×"), X1_5(1.5f, "1.5×"), X2(2f, "2×"),
     /** Whole frame solved at x2: no crop, output is twice the sensor size on each side. */
     FULL_2X(1f, "Full 2×");
 
     fun next(): LkrZoom = entries[(ordinal + 1) % entries.size]
 
-    /** Viewfinder zoom chip cycle: 1x -> 1.5x -> 2x -> 1x (resolution is separate). */
-    fun nextZoom(): LkrZoom = when (this) { X1 -> X1_5; X1_5 -> X2; else -> X1 }
+    /** Viewfinder zoom chip cycle: 1x -> 1.2x -> 1.5x -> 2x -> 1x (resolution is separate). */
+    fun nextZoom(): LkrZoom = when (this) { X1 -> X1_2; X1_2 -> X1_5; X1_5 -> X2; else -> X1 }
 
     /** Centre crop `[x, y, w, h]` (even) of a [w]x[h] sensor, or null at 1x. */
     fun crop(w: Int, h: Int): IntArray? {

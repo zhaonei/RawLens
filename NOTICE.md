@@ -451,3 +451,16 @@ The upstream LICENSE and NOTICE accompany the headers in
 `app/src/main/cpp/hexa/third_party/rawr/`.
 RawLens calls the CPU reference: optional phase fit (stride 3), 2×2 same-colour
 sums, then Quad Detail remosaic with codesPerDn=4. No RGB intermediate.
+
+## Bundled HEIF encoder (fork addition)
+
+The personal fork build additionally bundles, for 10-bit HEIF still capture:
+
+- libheif (https://github.com/strukturag/libheif), LGPL-3.0-or-later,
+  built encoder-only as a static library.
+- x265 (https://bitbucket.org/multicoreware/x265_git), GPL-2.0-or-later,
+  built 10-bit only, without its CLI or assembly.
+
+Both are compiled from the `third_party/libheif` and `third_party/x265`
+submodules; no prebuilt binaries are shipped. Their licences are compatible
+with this project's GPL-3.0-or-later terms.
