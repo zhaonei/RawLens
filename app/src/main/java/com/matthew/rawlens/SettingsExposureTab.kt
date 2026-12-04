@@ -15,6 +15,7 @@ import com.matthew.rawlens.MainActivity.Companion.KEY_AFC_POINT
 
 import com.matthew.rawlens.MainActivity.Companion.KEY_HDR_BRACKET_STOPS
 import com.matthew.rawlens.MainActivity.Companion.KEY_LKR_HDR_DEBUG
+import com.matthew.rawlens.MainActivity.Companion.KEY_HIGHLIGHT_GUARD
 
 
 
@@ -394,6 +395,22 @@ internal fun MainActivity.showExposureSettings(p: SettingsPage) {
             })
         })
         content.addView(sectionTitle("ETTR"))
+        content.addView(SettingsSwitch(this).apply {
+            text = "Protect highlights in AUTO"
+            setTextColor(getColor(R.color.text_primary))
+            isChecked = lensPreferences().getBoolean(KEY_HIGHLIGHT_GUARD, true)
+            setOnCheckedChangeListener { _, enabled ->
+                lensPreferences().edit().putBoolean(KEY_HIGHLIGHT_GUARD, enabled).apply()
+                controller.setHighlightGuard(enabled)
+            }
+        })
+        content.addView(TextView(this).apply {
+            tag = "settings-description"
+            text = "Measures RAW clipping while hardware AE runs and trims exposure in 1/3 EV " +
+                "steps only when highlights actually saturate. AUTO exposure only."
+            setTextColor(getColor(R.color.text_secondary))
+            textSize = 11f
+        })
         var ettr = ettrSettings()
         fun applyEttr() = saveEttrSettings(ettr)
         content.addView(SettingsSwitch(this).apply {

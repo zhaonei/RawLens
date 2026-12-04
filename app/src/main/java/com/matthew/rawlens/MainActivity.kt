@@ -796,6 +796,7 @@ class MainActivity : Activity() {
         controller.setDevelopedFormat(developedFormat)
         controller.setDenoiseSettings(denoiseSettings())
         controller.setMotionPhotoSettings(MotionPhotoSettings.read(lensPreferences()))
+        controller.setHighlightGuard(lensPreferences().getBoolean(KEY_HIGHLIGHT_GUARD, true))
         controller.setVfPreviewMode(vfPreviewMode)
         controller.setVfTargetLongEdge(vfResolution)
         controller.setVfEngineMode(
@@ -4995,6 +4996,8 @@ class MainActivity : Activity() {
         const val KEY_HDR_ENABLED = "hdr_enabled"
         const val KEY_HDR_BRACKET_STOPS = "hdr_bracket_stops"
         const val KEY_LKR_HDR_DEBUG = "lkr_hdr_debug_bracket"
+        /** AUTO-mode RAW clipping guard (Settings > Exposure). */
+        const val KEY_HIGHLIGHT_GUARD = "highlight_guard_auto"
         const val KEY_JPEG_ULTRA_HDR = "jpeg_ultra_hdr"
         const val KEY_JPEG_LOCAL_HIGHLIGHTS = "jpeg_local_highlight_compression"
         const val KEY_JPEG_DISPLAY_P3 = "jpeg_display_p3"

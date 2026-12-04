@@ -489,6 +489,10 @@ class RawCameraController(
     }
     private var selectedFocusDistanceDiopters: Float? = null
     private var exposureCompensation = 0
+    /** RAW-clipping guard: trims hardware AE in 1/3-EV steps while highlights saturate. */
+    @Volatile private var highlightGuardEnabled = true
+    private var highlightGuardSteps = 0
+    private var highlightGuardLastMs = 0L
     @Volatile private var dynamicExposureSettings = initialDynamicExposureSettings
     @Volatile private var programAeProfile = initialProgramAeProfile.validated()
     /** PROGRAM custom-AE live state (see ProgramAeLoop). */
@@ -1614,6 +1618,7 @@ class RawCameraController(
                     if (!accepted) { image.close(); continue }
                 }
                 lastRawImageReceivedMs = SystemClock.elapsedRealtime()
+                sampleHighlightGuardInline(image)
                 if (!vendorModeRawArrived) {
                     vendorModeRawArrived = true
                     val staged = runCatching { vendorKeys(selectedCameraId).let { profile ->
@@ -5515,6 +5520,74 @@ class RawCameraController(
         dispatchMatchedMeteringSample(image, c, result)
     }
 
+    /**
+     * Runs while hardware AE owns exposure (AUTO/ZSL single press): if RAW green/red/blue
+     * samples actually saturate, trim the AE target until they do not. The develop
+     * pipeline can only recover highlights the sensor did not clip.
+     */
+    private fun highlightGuardActive(): Boolean = highlightGuardEnabled &&
+        !captureInProgress.get() && camera != null && session != null &&
+        selectedIso == null && selectedExposureNanos == null &&
+        !programCustomActive() && !ettrCaptureActive() &&
+        captureExposureMode != CaptureExposureMode.SHUTTER_PRIORITY &&
+        captureExposureMode != CaptureExposureMode.MANUAL &&
+        flashRepeatingAeModeOverride == null &&
+        !exposureHoldRequested && !touchFocus.aeLockIndefinite
+
+    /**
+     * Inline guard meter: one sparse RAW sample every 250 ms while hardware AE runs.
+     * Sampling here (before the frame is routed) keeps the ZSL ring intact.
+     */
+    private fun sampleHighlightGuardInline(image: Image) {
+        if (!highlightGuardActive()) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - highlightGuardLastMs < HIGHLIGHT_GUARD_INTERVAL_MS) return
+        val c = characteristics ?: return
+        highlightGuardLastMs = now
+        val sample = sampleSafely("highlight-guard") {
+            RawEttrSampler.sampleProgram(
+                image, c, ProgramMetering.AVERAGE, latestPreviewResult,
+                dngMetadataOverrides(selectedCameraId)
+            )
+        } ?: return
+        updateHighlightGuardFromSample(sample)
+    }
+
+    private fun updateHighlightGuardFromSample(sample: EttrRawSample) {
+        val c = characteristics ?: return
+        val range = c.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE) ?: return
+        var worst = 0f
+        for (channel in 0 until minOf(4, sample.totals.size)) {
+            val total = sample.totals[channel]
+            if (total > 0) worst = maxOf(worst, sample.saturated[channel].toFloat() / total)
+        }
+        val next = when {
+            worst > HIGHLIGHT_GUARD_CLIP_FRACTION ->
+                (highlightGuardSteps - 1).coerceAtLeast(maxOf(range.lower, HIGHLIGHT_GUARD_MIN_STEPS))
+            worst < HIGHLIGHT_GUARD_CLEAR_FRACTION && highlightGuardSteps < 0 -> highlightGuardSteps + 1
+            else -> highlightGuardSteps
+        }
+        if (next == highlightGuardSteps) return
+        highlightGuardSteps = next
+        val step = c.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)?.toFloat() ?: 0f
+        Log.i(
+            LOG_TAG,
+            "Highlight guard: " + "%.2f".format(next * step) + "EV clipped=" +
+                "%.4f".format(worst) + " steps=" + next
+        )
+        updateRepeatingRequest(light = true)
+    }
+
+    /** Hardware-AE highlight guard switch; disabling returns the AE target to the user EV. */
+    fun setHighlightGuard(enabled: Boolean) {
+        highlightGuardEnabled = enabled
+        if (!enabled && highlightGuardSteps != 0) {
+            highlightGuardSteps = 0
+            if (isOnCameraThread()) updateRepeatingRequest(light = true)
+            else cameraHandler.post { updateRepeatingRequest(light = true) }
+        }
+    }
+
     private fun dispatchMeteringSample(image: Image, cameraCharacteristics: CameraCharacteristics) {
         val result = meteringResults[image.timestamp]
         if (result != null) {
@@ -7205,7 +7278,12 @@ class RawCameraController(
                 CaptureRequest.CONTROL_AE_MODE,
                 coerceAeMode(flashRepeatingAeModeOverride ?: CaptureRequest.CONTROL_AE_MODE_ON)
             )
-            builder.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, exposureCompensation)
+            val requestedEv = exposureCompensation + highlightGuardSteps
+            val evRange = characteristics?.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
+            builder.set(
+                CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION,
+                if (evRange != null) requestedEv.coerceIn(evRange.lower, evRange.upper) else requestedEv
+            )
             deviceAeFpsRange?.let {
                 builder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it)
             }
@@ -9190,6 +9268,8 @@ class RawCameraController(
             cancelProgramRampTick()
             motionTracker.stop()
             rawZslStreaming = false
+            highlightGuardSteps = 0
+            highlightGuardLastMs = 0L
             rawZslRequestEpoch++
             zslMeteringTimestampFloor = Long.MIN_VALUE
             clearRawZslBuffer()
@@ -10421,6 +10501,11 @@ class RawCameraController(
         private const val PREVIEW_METADATA_INTERVAL_MS = 125L
         /** RAW ETTR converges in a few damped steps; ~2 updates/s tracks scene changes. */
         private const val ETTR_UPDATE_INTERVAL_MS = 500L
+        /** Hardware-AE clipping guard cadence and thresholds (fraction of sampled pixels). */
+        private const val HIGHLIGHT_GUARD_INTERVAL_MS = 250L
+        private const val HIGHLIGHT_GUARD_CLIP_FRACTION = 0.002f
+        private const val HIGHLIGHT_GUARD_CLEAR_FRACTION = 0.0002f
+        private const val HIGHLIGHT_GUARD_MIN_STEPS = -9
         /** Metering samples slower than this are logged so sick streams show in logcat. */
         private const val SICK_SAMPLE_LOG_MS = 150L
         /** PROGRAM custom AE tracks RAW mid-tone; cheap samples allow 4 Hz. */
