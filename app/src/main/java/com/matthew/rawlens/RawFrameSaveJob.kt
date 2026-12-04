@@ -35,7 +35,7 @@ internal data class RawFrameSaveInput(
     val subfolder: String?,
     val captureLabel: String?,
     /** Clip of the motion photo this press froze, if the ring owned one. */
-    val motionClip: java.util.concurrent.CompletableFuture<MotionPhotoClip>? = null,
+    val motionClip: java.util.concurrent.CompletableFuture<java.io.File>? = null,
 )
 
 /**

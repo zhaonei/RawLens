@@ -10,16 +10,12 @@ import java.io.File
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 
-/** Files a press produced: the HEVC clip and its indexed GIF companion. */
-internal data class MotionPhotoClip(val video: File, val gif: File?)
-
 /**
  * Joins the clip written by [MotionPhotoRing] to the still saved just before it.
  *
- * Three artifacts leave the app, because no single one is read everywhere:
- * a sibling MP4 (every social app accepts a video), a GIF beside the still
- * (gallery 动图, e.g. vivo/Xiaomi, and chat apps), and — for JPEG — the MP4
- * appended behind an XMP block so motion-aware galleries read one moving still.
+ * A sibling MP4 carries the picture and the sound (Apple Live Photo parity:
+ * every social app accepts a video), and for JPEG the same clip is appended
+ * behind an XMP block so motion-aware galleries read one moving still.
  *
  * Everything here is best-effort: a missing clip must never fail the still.
  */
@@ -32,19 +28,17 @@ internal object MotionPhotoSaver {
     fun publish(
         context: Context,
         still: Uri,
-        clip: Future<MotionPhotoClip>,
+        clip: Future<File>,
         captureTimeMillis: Long,
         embedJpeg: Boolean,
     ) {
-        val motion = clip.await() ?: return
+        val file = clip.await() ?: return
         try {
-            if (embedJpeg) embedJpeg(context, still, motion.video)
+            if (embedJpeg) embedJpeg(context, still, file)
             val (name, path) = targetInfo(context, still) ?: return
-            publishVideo(context, motion.video, name, path, captureTimeMillis)
-            motion.gif?.let { publishGif(context, it, name, path, captureTimeMillis) }
+            publishVideo(context, file, name, path, captureTimeMillis)
         } finally {
-            motion.video.delete()
-            motion.gif?.delete()
+            file.delete()
         }
     }
 
@@ -99,41 +93,6 @@ internal object MotionPhotoSaver {
         }.onFailure { Log.w(LOG_TAG, "Motion photo video save failed", it) }
     }
 
-    private fun publishGif(
-        context: Context,
-        gif: File,
-        stillName: String,
-        path: String,
-        captureTimeMillis: Long,
-    ) {
-        runCatching {
-            val resolver = context.contentResolver
-            val gifName = stillName.substringBeforeLast('.') + ".gif"
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, gifName)
-                put(MediaStore.MediaColumns.MIME_TYPE, "image/gif")
-                put(MediaStore.MediaColumns.RELATIVE_PATH, path)
-                put(MediaStore.MediaColumns.DATE_TAKEN, captureTimeMillis)
-                put(MediaStore.MediaColumns.IS_PENDING, 1)
-            }
-            val target = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return
-            try {
-                resolver.openOutputStream(target, "w")?.use { output ->
-                    gif.inputStream().use { it.copyTo(output) }
-                } ?: error("Could not open motion GIF output")
-                resolver.update(
-                    target,
-                    ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) },
-                    null, null
-                )
-                Log.i(LOG_TAG, "Motion photo gif $path$gifName clip=${gif.length()}B")
-            } catch (failure: Exception) {
-                runCatching { resolver.delete(target, null, null) }
-                throw failure
-            }
-        }.onFailure { Log.w(LOG_TAG, "Motion photo gif save failed", it) }
-    }
-
     private fun targetInfo(context: Context, still: Uri): Pair<String, String>? {
         var displayName: String? = null
         var relativePath: String? = null
@@ -151,8 +110,8 @@ internal object MotionPhotoSaver {
         return name to (relativePath ?: "DCIM/RawLens/")
     }
 
-    private fun Future<MotionPhotoClip>.await(): MotionPhotoClip? = try {
-        get(CLIP_TIMEOUT_MS, TimeUnit.MILLISECONDS)?.takeIf { it.video.isFile && it.video.length() > 0 }
+    private fun Future<File>.await(): File? = try {
+        get(CLIP_TIMEOUT_MS, TimeUnit.MILLISECONDS)?.takeIf { it.isFile && it.length() > 0 }
     } catch (_: Exception) {
         null
     }

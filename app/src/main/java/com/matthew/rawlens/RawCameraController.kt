@@ -730,7 +730,7 @@ class RawCameraController(
     /** Clip of the last shutter press, awaiting the still that wraps it (step 2). */
     @Volatile private var motionPendingClip: java.io.File? = null
     /** Clip future of a press no still has claimed yet. */
-    @Volatile private var motionClipForCapture: java.util.concurrent.CompletableFuture<MotionPhotoClip>? = null
+    @Volatile private var motionClipForCapture: java.util.concurrent.CompletableFuture<java.io.File>? = null
     @Volatile private var motionClipFrozenAtMs = 0L
     /** A full-size still owns the session: no repeating request until it ends. */
     private var photoBusy = false
@@ -3404,6 +3404,11 @@ class RawCameraController(
         // reads the new settings itself, so only an open session needs rebuilding.
         if (session == null) return
         restartCameraForConfigurationChange()
+    }
+
+    /** Rebuilds once the mic grant arrives, so the next session starts the sound ring. */
+    fun restartMotionSession() {
+        cameraHandler.post { applyMotionPhotoSessionChange() }
     }
 
     // Future SR hook: rawSuperResolutionSettings() / setRawSuperResolutionSettings()
@@ -9765,21 +9770,19 @@ class RawCameraController(
         Log.i(LOG_TAG, "Motion photo: frozen at shutter window=${settings.seconds}s fed=$motionFramesFed orientation=$orientationDegrees")
         val stamp = System.currentTimeMillis()
         val target = java.io.File(context.cacheDir, "motion-$stamp.mp4")
-        val gifTarget = java.io.File(context.cacheDir, "motion-$stamp.gif")
-        val clip = java.util.concurrent.CompletableFuture<MotionPhotoClip>()
+        val clip = java.util.concurrent.CompletableFuture<java.io.File>()
         motionClipForCapture = clip
         motionClipFrozenAtMs = SystemClock.elapsedRealtime()
         Thread({
             val deadline = SystemClock.elapsedRealtime() + settings.seconds * 1_000L + 3_000L
-            while (!ring.isReady() && SystemClock.elapsedRealtime() < deadline) Thread.sleep(20L)
+            while ((!ring.isReady() || !ring.isAudioReady()) && SystemClock.elapsedRealtime() < deadline) {
+                Thread.sleep(20L)
+            }
             try {
                 ring.writeClip(target, orientationDegrees)
-                val gif = runCatching { ring.writeGif(gifTarget); gifTarget }
-                    .onFailure { Log.w(LOG_TAG, "Motion photo: gif write failed", it) }
-                    .getOrNull()
                 motionPendingClip = target
-                clip.complete(MotionPhotoClip(target, gif))
-                Log.i(LOG_TAG, "Motion photo: clip ${target.absolutePath} bytes=${target.length()} gif=${gif?.length() ?: 0}")
+                clip.complete(target)
+                Log.i(LOG_TAG, "Motion photo: clip ${target.absolutePath} bytes=${target.length()}")
             } catch (failure: Exception) {
                 clip.complete(null)
                 Log.w(LOG_TAG, "Motion photo: clip write failed", failure)
@@ -9790,7 +9793,7 @@ class RawCameraController(
     }
 
     /** Hands the frozen clip to the first still saved after the press, if it is still fresh. */
-    private fun claimMotionClip(): java.util.concurrent.CompletableFuture<MotionPhotoClip>? {
+    private fun claimMotionClip(): java.util.concurrent.CompletableFuture<java.io.File>? {
         val clip = motionClipForCapture ?: return null
         motionClipForCapture = null
         if (SystemClock.elapsedRealtime() - motionClipFrozenAtMs > MOTION_CLIP_CLAIM_MS) return null

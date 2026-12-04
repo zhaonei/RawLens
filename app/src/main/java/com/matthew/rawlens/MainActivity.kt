@@ -261,6 +261,12 @@ class MainActivity : Activity() {
         photoCaptureFeedback = PhotoCaptureFeedback(this)
         bindViewsAndOverlays()
         createController(dngInfo, sensorInfo, viewfinder, shutter)
+        if (MotionPhotoSettings.read(lensPreferences()).enabled &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+        ) {
+            // Live photos carry sound like Apple's; the ring starts the mic with the session.
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), AUDIO_PERMISSION)
+        }
         controller.onPhotoCaptureAccepted = {
             runOnUiThread {
                 if (activityResumed && !isVideoMode) {
@@ -1290,6 +1296,7 @@ class MainActivity : Activity() {
                 else doStartVideo(withAudio = granted)
             } else {
                 setStatus(if (granted) "MIC ON" else "MIC OFF • SILENT")
+                if (granted) controllerIfReady?.restartMotionSession()
             }
             return
         }

@@ -31,8 +31,6 @@ class MotionPhotoRing(
     private val bufferInput: Boolean = false,
     /** 10-bit source (RAW development); 8-bit camera YUV stays a Main profile clip. */
     private val tenBit: Boolean = false,
-    /** Also keep a small indexed clip for galleries that only animate GIFs. */
-    private val gifEnabled: Boolean = true,
 ) : AutoCloseable {
     /** Size/rate actually configured after the encoder probe (may be lower). */
     @Volatile
@@ -56,13 +54,14 @@ class MotionPhotoRing(
     private var postWindowUs = 0L
     private var closed = false
 
-    private class GifFrame(val timestampUs: Long, val indices: ByteArray)
-    private data class GifSnapshot(val frames: List<ByteArray>, val width: Int, val height: Int, val delay: Int)
-
-    private val gifFrames = ArrayDeque<GifFrame>()
-    private var lastGifUs = -1L
-    private var gifWidth = 0
-    private var gifHeight = 0
+    /** AAC ring around the shutter: Apple Live Photos carry sound, so do these. */
+    private val audioRecorder = AudioPcmRecorder()
+    private var audioEncoder: AacAudioEncoder? = null
+    private var audioFormat: MediaFormat? = null
+    private val audioPackets = ArrayDeque<Packet>()
+    private var audioStarted = false
+    private var audioFrozenAtUs = -1L
+    private var audioPostUs = 0L
 
     /** Encoder input; the viewfinder blits every preview frame here. */
     var inputSurface: Surface? = null
@@ -97,7 +96,6 @@ class MotionPhotoRing(
             try {
                 copyPlanes(image, target)
                 encoder.queueInputBuffer(index, 0, image.width * image.height * 3 / 2, timestampUs, 0)
-                addGifFrame(image, timestampUs)
             } catch (failure: Exception) {
                 runCatching { encoder.queueInputBuffer(index, 0, 0, timestampUs, 0) }
             }
@@ -136,7 +134,6 @@ class MotionPhotoRing(
         }
         buffer.put(bytes)
         encoder.queueInputBuffer(index, 0, bytes.size, image.timestamp / 1000, 0)
-        addGifFrame(image, image.timestamp / 1_000)
     }
 
     /** Copies Y/U/V into the codec's input planes at their own strides. */
@@ -233,16 +230,7 @@ class MotionPhotoRing(
             val encoder = started ?: return
             inputSurface = startedSurface
             codec = encoder
-            if (gifEnabled) {
-                val longEdge = 640
-                if (width >= height) {
-                    gifWidth = longEdge
-                    gifHeight = (height.toLong() * longEdge / width).toInt().coerceAtLeast(2)
-                } else {
-                    gifHeight = longEdge
-                    gifWidth = (width.toLong() * longEdge / height).toInt().coerceAtLeast(2)
-                }
-            }
+            startAudio()
             Thread({ drain(encoder) }, "MotionPhotoDrain").apply { isDaemon = true }.start()
         }
     }
@@ -255,6 +243,8 @@ class MotionPhotoRing(
             // need not share this JVM's boottime domain on every HAL.
             frozenAtUs = packets.peekLast()?.presentationTimeUs ?: (SystemClock.elapsedRealtimeNanos() / 1_000)
             postWindowUs = postUs.coerceIn(0, windowUs)
+            audioFrozenAtUs = frozenAtUs
+            audioPostUs = postWindowUs
             trim()
         }
     }
@@ -270,31 +260,96 @@ class MotionPhotoRing(
         newest - frozenAtUs >= postWindowUs
     }
 
+    /** True when the sound track has caught up with the same window (or never started). */
+    fun isAudioReady(): Boolean = synchronized(lock) {
+        if (!audioStarted) return true
+        if (audioFrozenAtUs < 0) return false
+        val newest = audioPackets.peekLast()?.presentationTimeUs ?: return false
+        newest - audioFrozenAtUs >= audioPostUs
+    }
+
     /** Re-arms trimming after the still consumed the frozen window. */
     fun resume() {
         synchronized(lock) {
             frozenAtUs = -1L
             postWindowUs = 0L
+            audioFrozenAtUs = -1L
+            audioPostUs = 0L
             trim()
         }
     }
 
-    /** Writes the retained packets to [target] as an MP4 (HEVC Main10, no audio). */
-    fun writeClip(target: File, orientationDegrees: Int = 0) {
-        val (format, snapshot) = synchronized(lock) {
-            val trackFormat = format ?: error("Motion photo encoder produced no format")
-            trackFormat to packets.toList()
+    /**
+     * Starts the sound track. The recorder/encoder pair is best-effort: no mic
+     * permission or no AAC encoder leaves the clip silent instead of failing.
+     */
+    private fun startAudio() {
+        val encoder = AacAudioEncoder(AudioPcmRecorder.SAMPLE_RATE, 2)
+        val configured = encoder.start(
+            onFormat = { incoming -> synchronized(lock) { if (audioFormat == null) audioFormat = incoming } },
+            onOutput = { encoded ->
+                val bytes = ByteArray(encoded.data.remaining())
+                encoded.data.get(bytes)
+                synchronized(lock) {
+                    audioPackets.addLast(Packet(bytes, encoded.ptsUs, encoded.flags))
+                    trimAudioLocked()
+                }
+            }
+        )
+        if (!configured) return
+        val recording = audioRecorder.start { chunk ->
+            encoder.queue(AacAudioEncoder.Input(chunk.data, chunk.timestampNs / 1_000))
         }
-        if (snapshot.isEmpty()) error("Motion photo ring is empty")
+        if (!recording) {
+            encoder.stop()
+            return
+        }
+        audioEncoder = encoder
+        audioStarted = true
+    }
+
+    private fun trimAudioLocked() {
+        if (audioPackets.isEmpty()) return
+        val cutoff = if (audioFrozenAtUs < 0) {
+            audioPackets.peekLast().presentationTimeUs - windowUs
+        } else {
+            audioFrozenAtUs - (windowUs - audioPostUs)
+        }
+        while (audioPackets.isNotEmpty() && audioPackets.peekFirst().presentationTimeUs < cutoff) {
+            audioPackets.removeFirst()
+        }
+    }
+
+    /** Writes the retained packets to [target] as an MP4 (HEVC Main10 + AAC). */
+    fun writeClip(target: File, orientationDegrees: Int = 0) {
+        val videoFormat: MediaFormat
+        val videoPackets: List<Packet>
+        val audioTrackFormat: MediaFormat?
+        val audioSnapshot: List<Packet>
+        synchronized(lock) {
+            videoFormat = format ?: error("Motion photo encoder produced no format")
+            videoPackets = packets.toList()
+            audioTrackFormat = if (audioStarted && audioPackets.isNotEmpty()) audioFormat else null
+            audioSnapshot = if (audioTrackFormat != null) audioPackets.toList() else emptyList()
+        }
+        if (videoPackets.isEmpty()) error("Motion photo ring is empty")
+        val audioBase = audioSnapshot.firstOrNull()?.presentationTimeUs ?: Long.MAX_VALUE
+        val base = minOf(videoPackets.first().presentationTimeUs, audioBase)
         val muxer = MediaMuxer(target.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         try {
             if (orientationDegrees != 0) muxer.setOrientationHint(orientationDegrees)
-            val track = muxer.addTrack(format)
+            val videoTrack = muxer.addTrack(videoFormat)
+            val audioTrack = audioTrackFormat?.let(muxer::addTrack) ?: -1
             muxer.start()
             val buffer = MediaCodec.BufferInfo()
-            for (packet in snapshot) {
-                buffer.set(0, packet.data.size, packet.presentationTimeUs, packet.flags)
-                muxer.writeSampleData(track, java.nio.ByteBuffer.wrap(packet.data), buffer)
+            for (packet in videoPackets) {
+                buffer.set(0, packet.data.size, packet.presentationTimeUs - base, packet.flags)
+                muxer.writeSampleData(videoTrack, java.nio.ByteBuffer.wrap(packet.data), buffer)
+            }
+            for (packet in audioSnapshot) {
+                if (packet.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) continue
+                buffer.set(0, packet.data.size, packet.presentationTimeUs - base, packet.flags)
+                muxer.writeSampleData(audioTrack, java.nio.ByteBuffer.wrap(packet.data), buffer)
             }
             muxer.stop()
         } finally {
@@ -345,87 +400,7 @@ class MotionPhotoRing(
                 packets.removeFirst()
             }
         }
-        trimGif()
-    }
-
-    /**
-     * Keeps one small indexed frame every ~100 ms for the GIF companion. Runs on
-     * the feed thread: the encoder already walked these planes, so the extra cost
-     * is a 640-px sampled conversion, not a second decode.
-     */
-    private fun addGifFrame(image: android.media.Image, timestampUs: Long) {
-        val width = gifWidth
-        val height = gifHeight
-        if (!gifEnabled || width <= 0 || height <= 0) return
-        synchronized(lock) {
-            if (lastGifUs >= 0 && timestampUs - lastGifUs < GIF_INTERVAL_US) return
-            lastGifUs = timestampUs
-        }
-        val indices = gifIndices(image) ?: return
-        synchronized(lock) {
-            gifFrames.addLast(GifFrame(timestampUs, indices))
-            trimGif()
-        }
-    }
-
-    private fun gifIndices(image: android.media.Image): ByteArray? {
-        val width = gifWidth
-        val height = gifHeight
-        val sourceWidth = image.width
-        val sourceHeight = image.height
-        if (width <= 0 || height <= 0 || sourceWidth <= 0 || sourceHeight <= 0) return null
-        val planes = image.planes
-        val y = planes[0].buffer
-        val u = planes[1].buffer
-        val v = planes[2].buffer
-        val yRow = planes[0].rowStride
-        val yStep = planes[0].pixelStride
-        val uRow = planes[1].rowStride
-        val uStep = planes[1].pixelStride
-        val vRow = planes[2].rowStride
-        val vStep = planes[2].pixelStride
-        val out = ByteArray(width * height)
-        var at = 0
-        for (row in 0 until height) {
-            val sy = row * sourceHeight / height
-            val chromaRow = sy / 2
-            for (col in 0 until width) {
-                val sx = col * sourceWidth / width
-                val luma = y.get(sy * yRow + sx * yStep).toInt() and 0xFF
-                val cb = (u.get(chromaRow * uRow + (sx / 2) * uStep).toInt() and 0xFF) - 128
-                val cr = (v.get(chromaRow * vRow + (sx / 2) * vStep).toInt() and 0xFF) - 128
-                val yy = (luma - 16).coerceAtLeast(0) * 298
-                val r = ((yy + 459 * cr) shr 8).coerceIn(0, 255)
-                val g = ((yy - 55 * cb - 136 * cr) shr 8).coerceIn(0, 255)
-                val b = ((yy + 541 * cb) shr 8).coerceIn(0, 255)
-                out[at++] = MotionPhotoGif.paletteIndex(r, g, b).toByte()
-            }
-        }
-        return out
-    }
-
-    private fun trimGif() {
-        if (gifFrames.isEmpty()) return
-        val cutoff = if (frozenAtUs < 0) {
-            gifFrames.peekLast().timestampUs - windowUs
-        } else {
-            frozenAtUs - (windowUs - postWindowUs)
-        }
-        while (gifFrames.isNotEmpty() && gifFrames.peekFirst().timestampUs < cutoff) gifFrames.removeFirst()
-    }
-
-    /** Writes the retained indexed frames as an animated GIF. */
-    fun writeGif(target: File) {
-        val (frames, width, height, delay) = synchronized(lock) {
-            val snapshot = gifFrames.map { it.indices }
-            // Average frame interval over the retained window, in 1/100 s.
-            val span = if (gifFrames.size > 1)
-                (gifFrames.peekLast().timestampUs - gifFrames.peekFirst().timestampUs) / (gifFrames.size - 1)
-            else GIF_INTERVAL_US
-            GifSnapshot(snapshot, gifWidth, gifHeight, ((span + 5_000) / 10_000).toInt().coerceIn(4, 50))
-        }
-        require(frames.isNotEmpty()) { "Motion photo GIF ring is empty" }
-        MotionPhotoGif.encode(frames, width, height, delay, target)
+        trimAudioLocked()
     }
 
     override fun close() {
@@ -439,12 +414,17 @@ class MotionPhotoRing(
         runCatching { encoder?.release() }
         runCatching { inputSurface?.release() }
         inputSurface = null
-        synchronized(lock) { packets.clear(); gifFrames.clear() }
+        synchronized(lock) {
+            audioStarted = false
+            audioPackets.clear()
+        }
+        runCatching { audioEncoder?.stop() }
+        audioEncoder = null
+        runCatching { audioRecorder.stop() }
+        synchronized(lock) { packets.clear() }
     }
 
     companion object {
-
-        private const val GIF_INTERVAL_US = 100_000L
 
         fun bitrateFor(width: Int, height: Int, fps: Int = 60): Int =
             (width.toLong() * height * fps * 0.12).toInt().coerceIn(8_000_000, 160_000_000)
