@@ -156,7 +156,6 @@ class MotionPhotoRing(
         val dstRow = target.rowStride
         val dstStep = target.pixelStride
         val rowBytes = ByteArray(width)
-        if (src.buffer === dst.buffer && srcRow == dstRow && srcStep == dstStep) return
         val direct = srcStep == 1 && dstStep == 1
         for (row in 0 until height) {
             if (direct) {
