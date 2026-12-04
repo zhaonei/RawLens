@@ -46,7 +46,7 @@ class MfsrSettingsTest {
     }
 
     @Test fun lkrFollowsTheFullBurstRange() {
-        val settings = MfsrSettings(enabled = true, engine = MfsrEngine.LKR)
+        val settings = MfsrSettings(enabled = true, engine = MfsrEngine.LKR, lkrHdr = LkrHdrMode.AUTO)
         for (count in 2..59) assertEquals(count, settings.activeFrameCount(count))
         assertEquals(59, settings.activeFrameCount(80))
         assertEquals("LK-R\nAUTO HDR ×40", settings.quickText(MfsrEngine.LKR, 40, 40, true, false))
@@ -147,7 +147,7 @@ class MfsrSettingsTest {
     }
 
     @Test fun eachEngineHasItsOwnTile() {
-        val lkr = MfsrSettings(enabled = true, engine = MfsrEngine.LKR)
+        val lkr = MfsrSettings(enabled = true, engine = MfsrEngine.LKR, lkrHdr = LkrHdrMode.AUTO)
         assertEquals("LK-R\nAUTO HDR ×12", lkr.quickText(MfsrEngine.LKR, 12, 12, true, false))
         assertEquals("LK-R\nHDR ×12", lkr.copy(lkrHdr = LkrHdrMode.ON).quickText(MfsrEngine.LKR, 12, 12, true, false))
         assertEquals("LK-R\n×12", lkr.copy(lkrHdr = LkrHdrMode.OFF).quickText(MfsrEngine.LKR, 12, 12, true, false))
