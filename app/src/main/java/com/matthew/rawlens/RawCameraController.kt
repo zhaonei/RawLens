@@ -3387,6 +3387,8 @@ class RawCameraController(
         motionSettings = bounded
         if (bounded.enabled != previous.enabled) motionOutputUnsupported = false
         val outputsChanged = bounded.enabled != previous.enabled || bounded.clipSize != previous.clipSize
+        Log.i(LOG_TAG, "Motion photo: settings enabled=${bounded.enabled} seconds=${bounded.seconds} " +
+            "longEdge=${bounded.longEdge} fps=${bounded.fps}")
         if (!outputsChanged) return
         if (!isOnCameraThread()) {
             cameraHandler.post { applyMotionPhotoSessionChange() }

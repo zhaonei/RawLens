@@ -188,7 +188,7 @@ internal class RawFrameSaveJob(
                             )
                             val clip = input.motionClip
                             if (heifUri != null && clip != null) {
-                                MotionPhotoSaver.publishPairedVideo(context, heifUri!!, clip, input.captureTimeMillis)
+                                MotionPhotoSaver.publish(context, heifUri!!, clip, input.captureTimeMillis, embedJpeg = false)
                             }
                         } else {
                             val developed = if (monoFrame != null) {
@@ -223,7 +223,7 @@ internal class RawFrameSaveJob(
                                 )
                                 val clip = input.motionClip
                                 if (jpegUri != null && clip != null) {
-                                    MotionPhotoSaver.attachJpeg(context, jpegUri!!, clip)
+                                    MotionPhotoSaver.publish(context, jpegUri!!, clip, input.captureTimeMillis, embedJpeg = true)
                                 }
                             } finally {
                                 recycleUltraHdrGainmapContents(developed)

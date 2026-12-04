@@ -11,11 +11,13 @@ import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 
 /**
- * Joins the clip written by [MotionPhotoRing] to the still that was saved just
- * before it. The JPEG keeps Google's motion-photo convention (MP4 appended
- * behind an XMP block, one MediaStore item). HEIF has no such convention the
- * gallery reads, so its clip is published as a sibling video with the still's
- * stem — the same pairing iOS Live Photos use on disk.
+ * Joins the clip written by [MotionPhotoRing] to the still saved just before it.
+ *
+ * Two artifacts are produced so the clip leaves the app in every form the user
+ * needs: a sibling MP4 next to the still (every social app accepts a video
+ * upload; neither Google Motion Photo nor Apple Live Photo survives WeChat or
+ * Xiaohongshu) and, for JPEG, the same clip appended behind an XMP block so
+ * Google Photos and other motion-aware galleries read one moving still.
  *
  * Everything here is best-effort: a missing clip must never fail the still.
  */
@@ -25,26 +27,39 @@ internal object MotionPhotoSaver {
     /** Clip write may outlive the still save by the ring's post-window. */
     private const val CLIP_TIMEOUT_MS = 8_000L
 
-    fun attachJpeg(context: Context, still: Uri, clip: Future<File>) {
+    fun publish(
+        context: Context,
+        still: Uri,
+        clip: Future<File>,
+        captureTimeMillis: Long,
+        embedJpeg: Boolean,
+    ) {
         val file = clip.await() ?: return
+        try {
+            if (embedJpeg) embedJpeg(context, still, file)
+            publishVideo(context, still, file, captureTimeMillis)
+        } finally {
+            file.delete()
+        }
+    }
+
+    private fun embedJpeg(context: Context, still: Uri, clip: File) {
         runCatching {
             val resolver = context.contentResolver
             val jpeg = resolver.openInputStream(still)?.use { it.readBytes() } ?: return
             if (jpeg.size < 2 || jpeg[0] != 0xFF.toByte() || jpeg[1] != 0xD8.toByte()) return
-            val embedded = MotionPhotoJpeg.embed(jpeg, file.readBytes(), presentationTimestampUs = 0L)
+            val embedded = MotionPhotoJpeg.embed(jpeg, clip.readBytes(), presentationTimestampUs = 0L)
             resolver.openOutputStream(still, "wt")?.use { it.write(embedded) } ?: return
             resolver.update(
                 still,
                 ContentValues().apply { put(MediaStore.MediaColumns.SIZE, embedded.size) },
                 null, null
             )
-            Log.i(LOG_TAG, "Motion photo embedded in ${still.lastPathSegment} clip=${file.length()}B")
-            file.delete()
+            Log.i(LOG_TAG, "Motion photo embedded in ${still.lastPathSegment} clip=${clip.length()}B")
         }.onFailure { Log.w(LOG_TAG, "Motion photo embed failed", it) }
     }
 
-    fun publishPairedVideo(context: Context, still: Uri, clip: Future<File>, captureTimeMillis: Long) {
-        val file = clip.await() ?: return
+    private fun publishVideo(context: Context, still: Uri, clip: File, captureTimeMillis: Long) {
         runCatching {
             val resolver = context.contentResolver
             var displayName: String? = null
@@ -61,8 +76,9 @@ internal object MotionPhotoSaver {
             }
             val name = displayName ?: return
             val path = relativePath ?: "DCIM/RawLens/"
+            val videoName = name.substringBeforeLast('.') + ".mp4"
             val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, name.substringBeforeLast('.') + ".mp4")
+                put(MediaStore.MediaColumns.DISPLAY_NAME, videoName)
                 put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
                 put(MediaStore.MediaColumns.RELATIVE_PATH, path)
                 put(MediaStore.MediaColumns.DATE_TAKEN, captureTimeMillis)
@@ -71,20 +87,19 @@ internal object MotionPhotoSaver {
             val target = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: return
             try {
                 resolver.openOutputStream(target, "w")?.use { output ->
-                    file.inputStream().use { it.copyTo(output) }
-                } ?: error("Could not open paired video output")
+                    clip.inputStream().use { it.copyTo(output) }
+                } ?: error("Could not open motion video output")
                 resolver.update(
                     target,
                     ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) },
                     null, null
                 )
-                Log.i(LOG_TAG, "Motion photo paired video $path${name.substringBeforeLast('.')}.mp4 clip=${file.length()}B")
-                file.delete()
+                Log.i(LOG_TAG, "Motion photo video $path$videoName clip=${clip.length()}B")
             } catch (failure: Exception) {
                 runCatching { resolver.delete(target, null, null) }
                 throw failure
             }
-        }.onFailure { Log.w(LOG_TAG, "Motion photo pairing failed", it) }
+        }.onFailure { Log.w(LOG_TAG, "Motion photo video save failed", it) }
     }
 
     private fun Future<File>.await(): File? = try {
