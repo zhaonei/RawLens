@@ -49,9 +49,9 @@ data class MotionPhotoSettings(
         const val KEY_SECONDS = "motion_photo_seconds"
         const val KEY_LONG_EDGE = "motion_photo_long_edge"
         const val KEY_FPS = "motion_photo_fps"
-        const val MIN_SECONDS = 4
+        const val MIN_SECONDS = 3
         const val MAX_SECONDS = 6
-        const val DEFAULT_SECONDS = 4
+        const val DEFAULT_SECONDS = 3
         val DURATIONS = (MIN_SECONDS..MAX_SECONDS).toList()
 
         fun read(prefs: SharedPreferences): MotionPhotoSettings = MotionPhotoSettings(
