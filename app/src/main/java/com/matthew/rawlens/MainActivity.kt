@@ -789,6 +789,7 @@ class MainActivity : Activity() {
         controller.setJxlOutputSettings(jxlOutputSettings())
         controller.setDevelopedFormat(developedFormat)
         controller.setDenoiseSettings(denoiseSettings())
+        controller.setMotionPhotoSettings(MotionPhotoSettings.read(lensPreferences()))
         controller.setVfPreviewMode(vfPreviewMode)
         controller.setVfTargetLongEdge(vfResolution)
         controller.setVfEngineMode(

@@ -162,16 +162,31 @@ class MotionPhotoRing(
     fun freeze(postUs: Long = windowUs / 2) {
         synchronized(lock) {
             if (frozenAtUs >= 0) return
-            frozenAtUs = SystemClock.elapsedRealtimeNanos() / 1_000
+            // Anchor on the newest encoded frame: packets carry the sensor clock, which
+            // need not share this JVM's boottime domain on every HAL.
+            frozenAtUs = packets.peekLast()?.presentationTimeUs ?: (SystemClock.elapsedRealtimeNanos() / 1_000)
             postWindowUs = postUs.coerceIn(0, windowUs)
         }
     }
+
+    /** True once an encoder accepted the requested (or probed-down) size. */
+    val isStarted: Boolean
+        get() = synchronized(lock) { codec != null }
 
     /** True once the post-shutter half of the window has been encoded. */
     fun isReady(): Boolean = synchronized(lock) {
         if (frozenAtUs < 0) return false
         val newest = packets.peekLast()?.presentationTimeUs ?: return false
         newest - frozenAtUs >= postWindowUs
+    }
+
+    /** Re-arms trimming after the still consumed the frozen window. */
+    fun resume() {
+        synchronized(lock) {
+            frozenAtUs = -1L
+            postWindowUs = 0L
+            trim()
+        }
     }
 
     /** Writes the retained packets to [target] as an MP4 (HEVC Main10, no audio). */

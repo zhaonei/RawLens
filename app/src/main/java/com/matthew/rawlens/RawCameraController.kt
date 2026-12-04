@@ -714,6 +714,21 @@ class RawCameraController(
     /** Small YUV output vivo's HAL wants in the session; nothing reads its frames. */
     private var companionReader: ImageReader? = null
     private var companionTargeted = false
+    /** Live-picture settings pushed by the host; read on the camera thread. */
+    @Volatile private var motionSettings: MotionPhotoSettings = MotionPhotoSettings()
+    /** Second YUV output of the viewfinder session, feeding the motion ring. */
+    private var motionReader: ImageReader? = null
+    private var motionRing: MotionPhotoRing? = null
+    /** YUV conversion runs off the camera thread so RAW acquisition never waits on it. */
+    private var motionThread: HandlerThread? = null
+    private var motionHandler: Handler? = null
+    /** The session being configured includes the motion output. */
+    private var motionOutputArmed = false
+    /** The HAL refused the motion output; this process stops asking again. */
+    private var motionOutputUnsupported = false
+    @Volatile private var motionFramesFed = 0
+    /** Clip of the last shutter press, awaiting the still that wraps it (step 2). */
+    @Volatile private var motionPendingClip: java.io.File? = null
     /** A full-size still owns the session: no repeating request until it ends. */
     private var photoBusy = false
     /** The separate photo session replaced the viewfinder's. */
@@ -1508,6 +1523,7 @@ class RawCameraController(
                 handleSessionSetupFailed(generation, "full-size photo output rejected: ${failure.message}")
                 return
             }
+            prepareMotionOutput()
             configuringSessionGeneration = generation
             try {
                 createPerformanceSession(device, surface, reader.surface, generation)
@@ -1818,6 +1834,7 @@ class RawCameraController(
         val callback = sessionCallback(device, generation)
         val plan = chooseSessionPerformancePlan(device, preview, raw, callback)
         lastSessionPlanLabel = plan.label
+        Log.i(LOG_TAG, "Session outputs=${plan.configuration.outputConfigurations.size} motion=${if (motionOutputArmed) "on" else "off"}")
         val lensMode = runCatching { vendorKeys(selectedCameraId).operatingMode }.getOrDefault(0)
         val opmode = if (xiaomiRaw50Session) XiaomiUltraRaw50.sessionMode(lensMode) else lensMode
         val builtReport = lastVendorSessionReport ?: VendorKeyApplyReport(emptyList(), emptyList())
@@ -1837,7 +1854,8 @@ class RawCameraController(
             return
         }
         VendorSessionOpener(
-            device, plan.configuration, opmode, listOfNotNull(preview, raw), cameraHandler,
+            device, plan.configuration, opmode,
+            listOfNotNull(preview, raw, motionReader?.takeIf { motionOutputArmed }?.surface), cameraHandler,
             isCurrent = { isCurrent(generation) && camera === device },
             configured = { attempt, legacy, configured ->
                 vendorSessionOpmode = attempt.operatingMode
@@ -1911,6 +1929,7 @@ class RawCameraController(
             outputs += rawOutput
             companionReader?.let { outputs += OutputConfiguration(it.surface) }
             photoReader?.takeIf { photoStream?.separateSession == false }?.let { outputs += OutputConfiguration(it.surface) }
+            motionReader?.takeIf { motionOutputArmed }?.let { outputs += OutputConfiguration(it.surface) }
             val sessionConfig = SessionConfiguration(
                 SessionConfiguration.SESSION_REGULAR,
                 outputs,
@@ -2106,6 +2125,16 @@ class RawCameraController(
             return
         }
         if (!isCurrent(generation)) return
+        if (motionOutputArmed) {
+            // The extra motion stream is the one suspect: drop it, keep the encoder
+            // closed and rebuild the same session once without it. A rejection is
+            // remembered for the process so a rebuild never loops on it.
+            Log.w(LOG_TAG, "Motion photo: session rejected with the motion output ($reason); retrying without it")
+            motionOutputUnsupported = true
+            closeMotionOutput()
+            restartCameraForConfigurationChange()
+            return
+        }
         if (advanceSessionLadder("Session setup failed ($reason)")) return
         photoStream?.let {
             Log.e(LOG_TAG, "Full-size photo session unavailable: $reason")
@@ -3340,6 +3369,34 @@ class RawCameraController(
         return true
     }
 
+    /**
+     * Live-picture settings from the host. Changing the switch or the clip size
+     * changes the session's stream list, so an open viewfinder rebuilds; the
+     * window length and frame rate are picked up by the next ring.
+     */
+    fun setMotionPhotoSettings(settings: MotionPhotoSettings) {
+        val bounded = settings.bounded()
+        val previous = motionSettings
+        motionSettings = bounded
+        if (bounded.enabled != previous.enabled) motionOutputUnsupported = false
+        val outputsChanged = bounded.enabled != previous.enabled || bounded.clipSize != previous.clipSize
+        if (!outputsChanged) return
+        if (!isOnCameraThread()) {
+            cameraHandler.post { applyMotionPhotoSessionChange() }
+        } else {
+            applyMotionPhotoSessionChange()
+        }
+    }
+
+    /** Camera-thread half of [setMotionPhotoSettings]: rebuild unless a still owns the session. */
+    private fun applyMotionPhotoSessionChange() {
+        if (!running || destroyed || captureInProgress.get()) return
+        // Startup injection lands before the first session exists; that session
+        // reads the new settings itself, so only an open session needs rebuilding.
+        if (session == null) return
+        restartCameraForConfigurationChange()
+    }
+
     // Future SR hook: rawSuperResolutionSettings() / setRawSuperResolutionSettings()
     // / applyRawSuperResolutionCameraState() here (SR-gated ZSL enable + status).
 
@@ -3417,6 +3474,7 @@ class RawCameraController(
         orientationSnapshot: Int
     ) {
         enforceAutoFlashAvailability()
+        freezeMotionPhoto()
         // P0 flash: ring frames predate the flash, and merge queues would mix
         // flashed and unflashed frames, so a flash press always fires one
         // forward still (metered first under hardware AE) instead of ZSL.
@@ -9132,6 +9190,7 @@ class RawCameraController(
             vivoGateHeld = false
             rawReader?.let(retiredRawReaders::add)
             closePhotoOutputs()
+            closeMotionOutput()
             closeRetiredRawReaders()
             session = null; camera = null; rawReader = null; previewSurface = null
             xiaomiRaw50Session = false
@@ -9577,6 +9636,117 @@ class RawCameraController(
         companionReader = null
         companionTargeted = false
         closeRetiredRawReaders()
+    }
+
+    /**
+     * Live-picture ring and its second YUV output for the session about to be
+     * configured. The encoder probes down from the requested size; the reader is
+     * allocated to the size the encoder actually accepted, so [MotionPhotoRing.feed]
+     * never mixes dimensions. Camera thread only.
+     */
+    private fun prepareMotionOutput() {
+        closeMotionOutput()
+        val settings = motionSettings
+        if (!settings.enabled) return
+        if (motionOutputUnsupported) {
+            Log.i(LOG_TAG, "Motion photo: HAL rejected the extra YUV output earlier; stills only")
+            return
+        }
+        val (requestWidth, requestHeight) = settings.clipSize
+        val ring = MotionPhotoRing(
+            requestWidth, requestHeight,
+            windowUs = settings.seconds * 1_000_000L,
+            requestedFps = settings.fps,
+            bufferInput = true,
+        )
+        ring.start()
+        if (!ring.isStarted) {
+            Log.w(LOG_TAG, "Motion photo: no HEVC encoder accepted ${requestWidth}x$requestHeight@${settings.fps}; stills only")
+            ring.close()
+            return
+        }
+        val width = ring.width
+        val height = ring.height
+        val reader = try {
+            ImageReader.newInstance(width, height, android.graphics.ImageFormat.YUV_420_888, 4)
+        } catch (failure: RuntimeException) {
+            Log.w(LOG_TAG, "Motion photo: YUV reader ${width}x$height rejected", failure)
+            ring.close()
+            return
+        }
+        val thread = HandlerThread("MotionPhotoFeed").apply { start() }
+        val handler = Handler(thread.looper)
+        reader.setOnImageAvailableListener({ source ->
+            try {
+                val image = source.acquireNextImage()
+                if (image != null) {
+                    try {
+                        if (image.width == ring.width && image.height == ring.height) {
+                            try {
+                                ring.feed(image)
+                                motionFramesFed++
+                            } catch (failure: IllegalStateException) {
+                                // Codec released under a frame still in flight.
+                                Log.w(LOG_TAG, "Motion photo: feed stopped", failure)
+                            }
+                        }
+                    } finally {
+                        image.close()
+                    }
+                }
+            } catch (_: IllegalStateException) {
+                // Reader closed underneath a queued frame.
+            }
+        }, handler)
+        motionReader = reader
+        motionRing = ring
+        motionThread = thread
+        motionHandler = handler
+        motionOutputArmed = true
+        motionFramesFed = 0
+        Log.i(LOG_TAG, "Motion photo: ring ${width}x$height@${ring.fps} window=${settings.seconds}s output armed")
+    }
+
+    private fun closeMotionOutput() {
+        motionOutputArmed = false
+        motionReader?.let {
+            it.setOnImageAvailableListener(null, null)
+            it.close()
+        }
+        motionReader = null
+        motionHandler?.removeCallbacksAndMessages(null)
+        motionHandler = null
+        motionThread?.quitSafely()
+        motionThread = null
+        motionRing?.close()
+        motionRing = null
+    }
+
+    /**
+     * Marks the shutter instant and writes the clip once the post-shutter window
+     * is encoded. Runs beside the still: a missing or failed clip never blocks or
+     * fails the photo. Camera thread only.
+     */
+    private fun freezeMotionPhoto() {
+        val ring = motionRing ?: return
+        if (!motionOutputArmed) return
+        val settings = motionSettings
+        ring.freeze(MOTION_POST_US)
+        Log.i(LOG_TAG, "Motion photo: frozen at shutter window=${settings.seconds}s fed=$motionFramesFed")
+        val target = java.io.File(context.cacheDir, "motion-${System.currentTimeMillis()}.mp4")
+        Thread({
+            val deadline = SystemClock.elapsedRealtime() + settings.seconds * 1_000L + 3_000L
+            while (!ring.isReady() && SystemClock.elapsedRealtime() < deadline) Thread.sleep(20L)
+            try {
+                ring.writeClip(target)
+                motionPendingClip = target
+                Log.i(LOG_TAG, "Motion photo: clip ${target.absolutePath} bytes=${target.length()}")
+            } catch (failure: Exception) {
+                Log.w(LOG_TAG, "Motion photo: clip write failed", failure)
+            } finally {
+                ring.resume()
+            }
+        }, "MotionPhotoClip").start()
     }
 
     private fun onPhotoImage(reader: ImageReader, generation: Int) {
@@ -10044,6 +10214,8 @@ class RawCameraController(
         /** Preview exposure cap while a long-shutter burst runs. */
         private const val LONG_STILL_PREVIEW_CAP_NS = 100_000_000L
         private const val PAIR_TIMEOUT_MS = 5_000L
+        /** Post-shutter half of the motion window; the ring keeps the rest before the press. */
+        private const val MOTION_POST_US = 2_000_000L
         private const val FULL_SIZE_PAIR_TIMEOUT_MS = 20_000L
         private const val FULL_SIZE_DECISION_TIMEOUT_MS = 2_000L
         /** P0 flash precapture: convergence wait ceiling and poll cadence. */
