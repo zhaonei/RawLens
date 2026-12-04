@@ -16,8 +16,8 @@ data class MotionPhotoSettings(
     val enabled: Boolean = false,
     /** Window length in seconds, clamped to [MIN_SECONDS]..[MAX_SECONDS]. */
     val seconds: Int = DEFAULT_SECONDS,
-    /** Clip long edge: 1920 (1080p) or 2560 (2K / 1440p). */
-    val longEdge: Int = 1920,
+    /** Clip long edge: 1920 (1080p), 2560 (1440p) or 3840 (4K). */
+    val longEdge: Int = 2560,
     /** 30 or 60. The encoder falls back to the highest rate it advertises. */
     val fps: Int = 60,
 ) {
@@ -57,7 +57,7 @@ data class MotionPhotoSettings(
         fun read(prefs: SharedPreferences): MotionPhotoSettings = MotionPhotoSettings(
             enabled = prefs.getBoolean(KEY_ENABLED, false),
             seconds = prefs.getInt(KEY_SECONDS, DEFAULT_SECONDS),
-            longEdge = prefs.getInt(KEY_LONG_EDGE, 1920),
+            longEdge = prefs.getInt(KEY_LONG_EDGE, 2560),
             fps = prefs.getInt(KEY_FPS, 60),
         ).bounded()
     }

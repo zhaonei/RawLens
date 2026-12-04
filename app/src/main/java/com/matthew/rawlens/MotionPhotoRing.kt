@@ -426,6 +426,6 @@ class MotionPhotoRing(
     companion object {
 
         fun bitrateFor(width: Int, height: Int, fps: Int = 60): Int =
-            (width.toLong() * height * fps * 0.12).toInt().coerceIn(8_000_000, 160_000_000)
+            (width.toLong() * height * fps * 0.20).toInt().coerceIn(12_000_000, 200_000_000)
     }
 }

@@ -9681,6 +9681,10 @@ class RawCameraController(
         val supported = yuvSizes
             .filter { kotlin.math.abs(it.width.toDouble() / it.height - wantedAspect) < 0.02 && it.width <= wantedWidth }
             .maxByOrNull { it.width.toLong() * it.height }
+            // A HAL that lists no 4:3 YUV size still offers a video size; a slightly
+            // different aspect beats dropping the clip to 1080p.
+            ?: yuvSizes.filter { it.width <= wantedWidth }
+                .maxByOrNull { it.width.toLong() * it.height }
         val requestWidth = supported?.width ?: wantedWidth
         val requestHeight = supported?.height ?: wantedHeight
         if (supported == null) {
