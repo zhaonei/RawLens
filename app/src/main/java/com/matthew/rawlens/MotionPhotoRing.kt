@@ -190,7 +190,7 @@ class MotionPhotoRing(
     }
 
     /** Writes the retained packets to [target] as an MP4 (HEVC Main10, no audio). */
-    fun writeClip(target: File) {
+    fun writeClip(target: File, orientationDegrees: Int = 0) {
         val (format, snapshot) = synchronized(lock) {
             val trackFormat = format ?: error("Motion photo encoder produced no format")
             trackFormat to packets.toList()
@@ -198,6 +198,7 @@ class MotionPhotoRing(
         if (snapshot.isEmpty()) error("Motion photo ring is empty")
         val muxer = MediaMuxer(target.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         try {
+            if (orientationDegrees != 0) muxer.setOrientationHint(orientationDegrees)
             val track = muxer.addTrack(format)
             muxer.start()
             val buffer = MediaCodec.BufferInfo()

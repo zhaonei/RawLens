@@ -3483,7 +3483,7 @@ class RawCameraController(
         orientationSnapshot: Int
     ) {
         enforceAutoFlashAvailability()
-        freezeMotionPhoto()
+        freezeMotionPhoto(JxlSaver.exifOrientationDegrees(dngOrientation(characteristics, orientationSnapshot)))
         // P0 flash: ring frames predate the flash, and merge queues would mix
         // flashed and unflashed frames, so a flash press always fires one
         // forward still (metered first under hardware AE) instead of ZSL.
@@ -9741,12 +9741,12 @@ class RawCameraController(
      * is encoded. Runs beside the still: a missing or failed clip never blocks or
      * fails the photo. Camera thread only.
      */
-    private fun freezeMotionPhoto() {
+    private fun freezeMotionPhoto(orientationDegrees: Int) {
         val ring = motionRing ?: return
         if (!motionOutputArmed) return
         val settings = motionSettings
         ring.freeze(MOTION_POST_US)
-        Log.i(LOG_TAG, "Motion photo: frozen at shutter window=${settings.seconds}s fed=$motionFramesFed")
+        Log.i(LOG_TAG, "Motion photo: frozen at shutter window=${settings.seconds}s fed=$motionFramesFed orientation=$orientationDegrees")
         val target = java.io.File(context.cacheDir, "motion-${System.currentTimeMillis()}.mp4")
         val clip = java.util.concurrent.CompletableFuture<java.io.File>()
         motionClipForCapture = clip
@@ -9755,7 +9755,7 @@ class RawCameraController(
             val deadline = SystemClock.elapsedRealtime() + settings.seconds * 1_000L + 3_000L
             while (!ring.isReady() && SystemClock.elapsedRealtime() < deadline) Thread.sleep(20L)
             try {
-                ring.writeClip(target)
+                ring.writeClip(target, orientationDegrees)
                 motionPendingClip = target
                 clip.complete(target)
                 Log.i(LOG_TAG, "Motion photo: clip ${target.absolutePath} bytes=${target.length()}")
