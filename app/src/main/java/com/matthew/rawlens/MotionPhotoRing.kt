@@ -27,6 +27,8 @@ class MotionPhotoRing(
     requestedHeight: Int,
     private val windowUs: Long,
     private val requestedFps: Int = 60,
+    /** true: encoder takes YUV buffers from a second camera output; false: Surface from the VF. */
+    private val bufferInput: Boolean = false,
 ) : AutoCloseable {
     /** Size/rate actually configured after the encoder probe (may be lower). */
     @Volatile
@@ -55,6 +57,56 @@ class MotionPhotoRing(
         private set
 
     /**
+     * Feeds one camera YUV frame (second output, 8-bit 4:2:0) into the encoder.
+     * Used on devices where adding a second camera output is cheaper than
+     * tapping the viewfinder's EGL pass; the Surface path stays for the other
+     * engine. Frames are dropped (never queued) when the encoder is busy, which
+     * matches the ring's latest-only contract.
+     */
+    fun feed(image: android.media.Image) {
+        val encoder = codec ?: return
+        if (image.format != android.graphics.ImageFormat.YUV_420_888) return
+        val index = try {
+            encoder.dequeueInputBuffer(0)
+        } catch (_: IllegalStateException) {
+            return
+        }
+        if (index < 0) return
+        val buffer = encoder.getInputBuffer(index) ?: return
+        val y = image.planes[0]
+        val u = image.planes[1]
+        val v = image.planes[2]
+        buffer.clear()
+        val width = image.width
+        val height = image.height
+        val capacity = buffer.capacity()
+        if (capacity < width * height * 3 / 2) {
+            encoder.queueInputBuffer(index, 0, 0, image.timestamp / 1000, 0)
+            return
+        }
+        // NV12 layout accepted by COLOR_FormatYUV420Flexible encoders.
+        val bytes = ByteArray(width * height * 3 / 2)
+        var at = 0
+        val yRow = ByteArray(width)
+        for (row in 0 until height) {
+            y.buffer.position(row * y.rowStride)
+            y.buffer.get(yRow, 0, width)
+            System.arraycopy(yRow, 0, bytes, at, width)
+            at += width
+        }
+        val chromaHeight = height / 2
+        val chromaWidth = width / 2
+        for (row in 0 until chromaHeight) {
+            for (col in 0 until chromaWidth) {
+                bytes[at++] = u.buffer.get(row * u.rowStride + col * u.pixelStride)
+                bytes[at++] = v.buffer.get(row * v.rowStride + col * v.pixelStride)
+            }
+        }
+        buffer.put(bytes)
+        encoder.queueInputBuffer(index, 0, bytes.size, image.timestamp / 1000, 0)
+    }
+
+    /**
      * Starts the ring, probing down from the request until the device's HEVC encoder
      * accepts the configuration: 2K60 -> 2K30 -> 1080p60 -> 1080p30. Hardware encoders
      * commonly advertise Main10 only at 4K30, so the fallback is the norm, not an error.
@@ -75,7 +127,7 @@ class MotionPhotoRing(
                     val format = MediaFormat.createVideoFormat(
                         MediaFormat.MIMETYPE_VIDEO_HEVC, size.first, size.second
                     ).apply {
-                        setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                        setInteger(MediaFormat.KEY_COLOR_FORMAT, if (bufferInput) MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible else MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
                         setInteger(MediaFormat.KEY_BIT_RATE, bitrateFor(size.first, size.second, rate))
                         setInteger(MediaFormat.KEY_FRAME_RATE, rate)
                         setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
@@ -86,7 +138,7 @@ class MotionPhotoRing(
                     }
                     val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_HEVC)
                     encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                    val surface = encoder.createInputSurface()
+                    val surface = if (bufferInput) null else encoder.createInputSurface()
                     encoder.start()
                     width = size.first
                     height = size.second
